@@ -1,0 +1,10 @@
+<RCC>
+    <qresource prefix="/images">
+        <file alias="cover.png">resources/cover.png</file>
+        <file alias="difficulty.png">resources/difficulty.png</file>
+        <file alias="level-easy.jpg">resources/level-easy.jpg</file>
+        <file alias="level-medium.jpg">resources/level-medium.jpg</file>
+        <file alias="level-hard.jpg">resources/level-hard.jpg</file>
+        <file alias="level-master.jpg">resources/level-master.jpg</file>
+    </qresource>
+</RCC>
