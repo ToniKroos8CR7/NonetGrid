@@ -1,0 +1,7 @@
+out/
+build/
+dist/
+*.user
+*.autosave
+*.lnk
+.vs/
