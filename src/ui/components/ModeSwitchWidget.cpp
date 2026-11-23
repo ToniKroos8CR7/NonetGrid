@@ -14,6 +14,7 @@ ModeSwitchWidget::ModeSwitchWidget(QWidget *parent)
 {
     setCursor(MonumentCursor::pointer());
     setFixedSize(156, 42);
+    setToolTip(QStringLiteral("填色：标记应填满的格子；排除：用叉号标记空格（也可在棋盘上右键快速反向标记）"));
 
     m_slideAnim = new QVariantAnimation(this);
     m_slideAnim->setDuration(150);
@@ -96,7 +97,7 @@ void ModeSwitchWidget::paintEvent(QPaintEvent *event)
     painter.setBrush(m_palette.accent);
     painter.drawRoundedRect(thumb, tr, tr);
 
-    // Left segment (填色) and Right segment (标记)
+    // Left segment (填色) and Right segment (排除)
     auto drawSegment = [&](const QRectF &seg, MonumentIcon icon, const QString &label, qreal activeWeight) {
         const QColor fg = (activeWeight > 0.5) ? MonumentTheme::kWarmWhite : m_palette.inkPrimary;
         const QFont font = MonumentTheme::uiFont(12, QFont::DemiBold);
@@ -118,7 +119,7 @@ void ModeSwitchWidget::paintEvent(QPaintEvent *event)
     const QRectF leftSeg(track.left() + inset, track.top(), segW, track.height());
     const QRectF rightSeg(track.left() + inset + segW, track.top(), segW, track.height());
     drawSegment(leftSeg, MonumentIcon::FillTile, QStringLiteral("填色"), 1.0 - m_slide);
-    drawSegment(rightSeg, MonumentIcon::CrossMark, QStringLiteral("标记"), m_slide);
+    drawSegment(rightSeg, MonumentIcon::CrossMark, QStringLiteral("排除"), m_slide);
 }
 
 void ModeSwitchWidget::mousePressEvent(QMouseEvent *event)

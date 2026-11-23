@@ -725,9 +725,10 @@ void BoardWidget::mousePressEvent(QMouseEvent *event)
         return;
 
     m_session->beginStroke();
-    const CellState desired = (event->button() == Qt::RightButton || m_crossMode)
-                                  ? CellState::Crossed
-                                  : CellState::Filled;
+    // Left click uses the selected drawing mode. Right click temporarily uses
+    // the opposite mode, so both fill and exclusion marks remain one click away.
+    const bool useCross = (event->button() == Qt::LeftButton) ? m_crossMode : !m_crossMode;
+    const CellState desired = useCross ? CellState::Crossed : CellState::Filled;
     const CellState current = m_session->cellAt(cell.y(), cell.x());
     m_dragState = (current == desired) ? CellState::Unknown : desired;
     m_dragging = true;
