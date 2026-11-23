@@ -1,0 +1,30 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "conda-release",
+      "displayName": "Conda Qt6 Release (MSVC + Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/build",
+      "installDir": "${sourceDir}/out/dist",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "cl.exe",
+        "CMAKE_CXX_COMPILER": "cl.exe"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "conda-release",
+      "configurePreset": "conda-release"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "conda-release",
+      "configurePreset": "conda-release",
+      "output": { "outputOnFailure": true }
+    }
+  ]
+}

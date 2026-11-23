@@ -1,0 +1,32 @@
+# NonetGrid 架构说明
+
+## 目录规划
+
+```text
+NonetGrid/
+├── CMakeLists.txt              # 构建脚本（Core 静态库、GUI 主程序、单元测试与部署）
+├── CMakePresets.json           # CMake 预设（输出至 out/build 与 out/dist）
+├── docs/
+│   └── ARCHITECTURE.md         # 项目架构文档
+├── scripts/
+│   ├── build.ps1               # 一键配置、编译、测试与打包部署脚本（自动探测 Conda/VS）
+│   └── run.ps1                 # 启动已部署应用脚本
+├── src/
+│   ├── app/                    # 应用入口与顶层窗口导航调度（含方向转场与全局指针交互）
+│   ├── audio/                  # 基于 Windows waveOut 的实时复音毛毡钢琴合成器（PianoAudioEngine）
+│   ├── core/
+│   │   ├── model/              # 领域模型（Puzzle）与 12 道唯一解关卡库（PuzzleLibrary）
+│   │   ├── solver/             # 约束传播 + 回溯求解与唯一解验证器（NonogramSolver）
+│   │   ├── session/            # 棋盘交互状态机与撤销/重做/自动标×/提示（GameSession）
+│   │   └── storage/            # 基于 QSettings 的通关纪录与偏好存储（ProgressStore）
+│   ├── theme/                  # 统一色盘、等距建筑原语、线性图标（MonumentTheme）与定制光标（MonumentCursor）
+│   └── ui/
+│       ├── components/         # 交互背景、浅色鼠标涟漪层、拱门卡片、按钮、滑块切换、棋盘与 3D 雕塑预览
+│       ├── overlays/           # 规则指引浮层与偏好设置浮层（含装饰动效与钢琴音效开关）
+│       └── pages/              # 首页机关、浮岛章节页、关卡选择页、对局与通关演出页
+├── tests/
+│   └── tst_nonogram.cpp        # Qt Test 单元测试
+└── out/                        # 构建与发布产物输出目录（不纳入版本控制）
+    ├── build/                  # CMake/Ninja 中间产物与开发期可执行文件
+    └── dist/                   # 独立绿色运行包（含 Qt6 运行时与插件）
+```
