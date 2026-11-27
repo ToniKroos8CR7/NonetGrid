@@ -442,6 +442,32 @@ CoverPage::CoverPage(ProgressStore *progressStore, QWidget *parent)
     m_startBtn->setClickSoundEnabled(false);
     root->addWidget(m_startBtn, 0, Qt::AlignCenter);
 
+    // Secondary entries: author a fresh map, or bring an external .ngmap in
+    auto *minorRow = new QHBoxLayout;
+    minorRow->setSpacing(10);
+    minorRow->addStretch();
+
+    m_customBtn = new MonumentButton(QStringLiteral("自定义关卡"),
+                                     MonumentButton::Variant::StoneVellum);
+    m_customBtn->setChapterPalette(pal);
+    m_customBtn->setFontSize(13);
+    m_customBtn->setFixedSize(118, 38);
+    m_customBtn->setToolTip(QStringLiteral("在空白画布上绘制并导出关卡"));
+
+    m_importBtn = new MonumentButton(QStringLiteral("导入关卡"),
+                                     MonumentButton::Variant::StoneVellum);
+    m_importBtn->setChapterPalette(pal);
+    m_importBtn->setFontSize(13);
+    m_importBtn->setFixedSize(118, 38);
+    m_importBtn->setToolTip(QStringLiteral("浏览与导入外部 .ngmap 关卡"));
+
+    minorRow->addWidget(m_customBtn);
+    minorRow->addWidget(m_importBtn);
+    minorRow->addStretch();
+
+    root->addSpacing(2);
+    root->addLayout(minorRow);
+
     connect(m_startBtn, &MonumentButton::hoveredChanged, this, [this](bool hovered) {
         if (m_entering)
             return;
@@ -450,6 +476,8 @@ CoverPage::CoverPage(ProgressStore *progressStore, QWidget *parent)
     connect(m_startBtn, &MonumentButton::clicked, this, &CoverPage::handleStartClicked);
     connect(m_rulesBtn, &MonumentButton::clicked, this, &CoverPage::rulesRequested);
     connect(m_settingsBtn, &MonumentButton::clicked, this, &CoverPage::settingsRequested);
+    connect(m_customBtn, &MonumentButton::clicked, this, &CoverPage::customMapRequested);
+    connect(m_importBtn, &MonumentButton::clicked, this, &CoverPage::importRequested);
 
     if (m_progressStore) {
         connect(m_progressStore, &ProgressStore::progressChanged,
@@ -476,6 +504,8 @@ void CoverPage::setAnimationsEnabled(bool enabled)
     if (auto *stage = static_cast<CoverMonumentStage *>(m_stage))
         stage->setAnimationsEnabled(enabled);
     m_startBtn->setAnimationsEnabled(enabled);
+    m_customBtn->setAnimationsEnabled(enabled);
+    m_importBtn->setAnimationsEnabled(enabled);
     m_rulesBtn->setAnimationsEnabled(enabled);
     m_settingsBtn->setAnimationsEnabled(enabled);
 }

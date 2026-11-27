@@ -1,9 +1,14 @@
+#include "core/model/MapDocument.h"
 #include "core/model/Puzzle.h"
 #include "core/model/PuzzleLibrary.h"
 #include "core/session/GameSession.h"
 #include "core/solver/NonogramSolver.h"
+#include "core/storage/CustomMapStore.h"
 #include "core/storage/ProgressStore.h"
 
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -22,6 +27,10 @@ private slots:
     void testGameSessionStrokeUndoRedoAndSolve();
     void testGameSessionHintCorrectsMistake();
     void testProgressStorePersistence();
+    void testMapDocumentRoundTrip();
+    void testMapDocumentRejectsBrokenFiles();
+    void testMapDocumentTolerantDecoding();
+    void testCustomMapStoreImportAndList();
 };
 
 void NonogramTests::testClueComputation()
@@ -182,6 +191,132 @@ void NonogramTests::testProgressStorePersistence()
 
     store.resetAllProgress();
     QCOMPARE(store.solvedCount(), 0);
+}
+
+void NonogramTests::testMapDocumentRoundTrip()
+{
+    MapDocument doc;
+    doc.title = QStringLiteral("小房子");
+    doc.difficulty = Difficulty::Medium;
+    doc.size = 5;
+    doc.rows = {QStringLiteral("#####"), QStringLiteral("#...#"), QStringLiteral("#.#.#"),
+                QStringLiteral("#...#"), QStringLiteral("#####")};
+    doc.valid = true;
+
+    QString error;
+    const MapDocument parsed = MapDocument::decode(doc.encode(), &error);
+    QVERIFY2(parsed.valid, qPrintable(error));
+    QCOMPARE(parsed.title, doc.title);
+    QCOMPARE(parsed.size, 5);
+    QCOMPARE(parsed.rows, doc.rows);
+    QCOMPARE(parsed.difficulty, Difficulty::Medium);
+    QCOMPARE(parsed.filledCount(), 17);
+    QCOMPARE(parsed.stableId(), doc.stableId());
+    QVERIFY(MapDocument::isExternalId(parsed.stableId()));
+
+    const Puzzle puzzle = parsed.toPuzzle();
+    QVERIFY(puzzle.valid);
+    QCOMPARE(puzzle.size, 5);
+    QCOMPARE(puzzle.title, doc.title);
+    QCOMPARE(puzzle.id, parsed.stableId());
+    QCOMPARE(puzzle.rowClues().size(), 5);
+    QCOMPARE(puzzle.columnClues().size(), 5);
+
+    // Re-encoding the same geometry keeps the identity stable, so replays keep
+    // hitting the same progress record.
+    QCOMPARE(MapDocument::fromPuzzle(puzzle).stableId(), parsed.stableId());
+}
+
+void NonogramTests::testMapDocumentRejectsBrokenFiles()
+{
+    QString error;
+    QVERIFY(!MapDocument::decode("{ not json", &error).valid);
+    QVERIFY(!error.isEmpty());
+
+    const QByteArray shortRows = R"({"format":"nonetgrid-map","size":3,"rows":["###","###"]})";
+    QVERIFY(!MapDocument::decode(shortRows, &error).valid);
+
+    const QByteArray longRow = R"({"size":3,"rows":["####","...","..."]})";
+    QVERIFY(!MapDocument::decode(longRow, &error).valid);
+
+    const QByteArray empty = R"({"size":3,"rows":["...","...","..."]})";
+    QVERIFY(!MapDocument::decode(empty, &error).valid);
+
+    const QByteArray junk = R"({"size":2,"rows":["#?",".."]})";
+    QVERIFY(!MapDocument::decode(junk, &error).valid);
+
+    const QByteArray otherFormat = R"({"format":"other","size":2,"rows":["#.",".."]})";
+    QVERIFY(!MapDocument::decode(otherFormat, &error).valid);
+
+    const QByteArray tooSmall = R"({"size":1,"rows":["#"]})";
+    QVERIFY(!MapDocument::decode(tooSmall, &error).valid);
+}
+
+void NonogramTests::testMapDocumentTolerantDecoding()
+{
+    QString error;
+    const QByteArray tolerant = R"({"title":"  ","size":4,"rows":["X.X.","1.1.","....",".0.0"]})";
+    const MapDocument doc = MapDocument::decode(tolerant, &error);
+    QVERIFY2(doc.valid, qPrintable(error));
+    QCOMPARE(doc.rows.at(0), QStringLiteral("#.#."));
+    QCOMPARE(doc.rows.at(1), QStringLiteral("#.#."));
+    QCOMPARE(doc.rows.at(3), QStringLiteral("...."));
+    QVERIFY(!doc.title.isEmpty());
+    QCOMPARE(doc.difficulty, Difficulty::Easy);
+    QVERIFY(doc.stableId().startsWith(QStringLiteral("ex-")));
+}
+
+void NonogramTests::testCustomMapStoreImportAndList()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString shelf = dir.filePath(QStringLiteral("exmaps"));
+
+    CustomMapStore store(shelf);
+    QVERIFY(store.ensureDirectory());
+    QVERIFY(QFileInfo::exists(shelf));
+    QVERIFY(store.documents().isEmpty());
+
+    MapDocument doc;
+    doc.title = QStringLiteral("自制廊桥");
+    doc.difficulty = Difficulty::Hard;
+    doc.size = 6;
+    doc.rows = {QStringLiteral("######"), QStringLiteral("#....#"), QStringLiteral("#.##.#"),
+                QStringLiteral("#.##.#"), QStringLiteral("#....#"), QStringLiteral("######")};
+    doc.valid = true;
+
+    QString savedPath;
+    QString error;
+    QVERIFY2(store.saveDocument(doc, &savedPath, &error), qPrintable(error));
+    QVERIFY(QFileInfo::exists(savedPath));
+    QCOMPARE(store.documents().size(), 1);
+    QVERIFY(store.contains(doc.stableId()));
+
+    MapDocument other;
+    other.title = QStringLiteral("外部关卡");
+    other.difficulty = Difficulty::Medium;
+    other.size = 4;
+    other.rows = {QStringLiteral("####"), QStringLiteral("#..#"), QStringLiteral("#..#"),
+                  QStringLiteral("####")};
+    other.valid = true;
+
+    const QString outside = dir.filePath(QStringLiteral("outside.ngmap"));
+    QVERIFY(other.save(outside, &error));
+
+    const MapDocument imported = store.importFile(outside, &error);
+    QVERIFY2(imported.valid, qPrintable(error));
+    QCOMPARE(imported.stableId(), other.stableId());
+    QCOMPARE(store.documents().size(), 2);
+
+    const QString broken = dir.filePath(QStringLiteral("broken.ngmap"));
+    QFile brokenFile(broken);
+    QVERIFY(brokenFile.open(QIODevice::WriteOnly));
+    brokenFile.write("not a map");
+    brokenFile.close();
+
+    QVERIFY(!store.importFile(broken, &error).valid);
+    QVERIFY(!error.isEmpty());
+    QCOMPARE(store.documents().size(), 2);
 }
 
 QTEST_MAIN(NonogramTests)

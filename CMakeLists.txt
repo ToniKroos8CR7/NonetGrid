@@ -9,6 +9,8 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets)
 qt_standard_project_setup()
 
 add_library(nonetgrid_core STATIC
+    src/core/model/MapDocument.cpp
+    src/core/model/MapDocument.h
     src/core/model/Puzzle.cpp
     src/core/model/Puzzle.h
     src/core/model/PuzzleLibrary.cpp
@@ -17,6 +19,8 @@ add_library(nonetgrid_core STATIC
     src/core/solver/NonogramSolver.h
     src/core/session/GameSession.cpp
     src/core/session/GameSession.h
+    src/core/storage/CustomMapStore.cpp
+    src/core/storage/CustomMapStore.h
     src/core/storage/ProgressStore.cpp
     src/core/storage/ProgressStore.h
 )
@@ -46,6 +50,8 @@ qt_add_executable(NonetGrid
     src/ui/components/BoardWidget.h
     src/ui/components/IsometricPreview.cpp
     src/ui/components/IsometricPreview.h
+    src/ui/components/MapEditorWidget.cpp
+    src/ui/components/MapEditorWidget.h
     src/ui/components/ModeSwitchWidget.cpp
     src/ui/components/ModeSwitchWidget.h
     src/ui/components/MonumentBackdrop.cpp
@@ -62,10 +68,14 @@ qt_add_executable(NonetGrid
     src/ui/overlays/SettingsOverlay.h
     src/ui/pages/CoverPage.cpp
     src/ui/pages/CoverPage.h
+    src/ui/pages/CustomMapPage.cpp
+    src/ui/pages/CustomMapPage.h
     src/ui/pages/DifficultyPage.cpp
     src/ui/pages/DifficultyPage.h
     src/ui/pages/GamePage.cpp
     src/ui/pages/GamePage.h
+    src/ui/pages/ImportPage.cpp
+    src/ui/pages/ImportPage.h
     src/ui/pages/LevelSelectPage.cpp
     src/ui/pages/LevelSelectPage.h
 )

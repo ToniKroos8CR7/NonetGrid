@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/model/Puzzle.h"
+#include "core/storage/CustomMapStore.h"
 #include "theme/MonumentTheme.h"
 
 #include <QPointF>
@@ -12,9 +13,11 @@ namespace nonetgrid {
 
 class AmbientWhisperOverlay;
 class CoverPage;
+class CustomMapPage;
 class DifficultyPage;
 class GamePage;
 class GameSession;
+class ImportPage;
 class LevelSelectPage;
 class MonumentBackdrop;
 class ProgressStore;
@@ -36,6 +39,9 @@ protected:
     void resizeEvent(QResizeEvent *event) override;
 
 private:
+    /// Where the running puzzle was launched from, so "back" returns there.
+    enum class GameOrigin { Library, Custom, Import };
+
     void transitionTo(QWidget *page, const ChapterPalette &palette,
                       const QPointF &direction = QPointF(0.0, 0.0));
     void showRules();
@@ -44,6 +50,7 @@ private:
 
     ProgressStore *m_progressStore = nullptr;
     GameSession *m_session = nullptr;
+    CustomMapStore m_customMaps;
 
     MonumentBackdrop *m_backdrop = nullptr;
     QStackedWidget *m_stack = nullptr;
@@ -54,6 +61,10 @@ private:
     DifficultyPage *m_difficultyPage = nullptr;
     LevelSelectPage *m_levelSelectPage = nullptr;
     GamePage *m_gamePage = nullptr;
+    CustomMapPage *m_customPage = nullptr;
+    ImportPage *m_importPage = nullptr;
+
+    GameOrigin m_gameOrigin = GameOrigin::Library;
 
     RulesOverlay *m_rulesOverlay = nullptr;
     SettingsOverlay *m_settingsOverlay = nullptr;

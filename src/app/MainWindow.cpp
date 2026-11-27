@@ -9,8 +9,10 @@
 #include "ui/overlays/RulesOverlay.h"
 #include "ui/overlays/SettingsOverlay.h"
 #include "ui/pages/CoverPage.h"
+#include "ui/pages/CustomMapPage.h"
 #include "ui/pages/DifficultyPage.h"
 #include "ui/pages/GamePage.h"
+#include "ui/pages/ImportPage.h"
 #include "ui/pages/LevelSelectPage.h"
 
 #include <QApplication>
@@ -137,11 +139,15 @@ MainWindow::MainWindow(QWidget *parent)
     m_difficultyPage = new DifficultyPage(m_progressStore);
     m_levelSelectPage = new LevelSelectPage(m_progressStore);
     m_gamePage = new GamePage(m_session, m_progressStore);
+    m_customPage = new CustomMapPage(&m_customMaps);
+    m_importPage = new ImportPage(&m_customMaps, m_progressStore);
 
     m_stack->addWidget(m_coverPage);
     m_stack->addWidget(m_difficultyPage);
     m_stack->addWidget(m_levelSelectPage);
     m_stack->addWidget(m_gamePage);
+    m_stack->addWidget(m_customPage);
+    m_stack->addWidget(m_importPage);
     layout->addWidget(m_stack);
 
     m_whisperOverlay = new AmbientWhisperOverlay(this);
@@ -163,6 +169,39 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_coverPage, &CoverPage::rulesRequested, this, &MainWindow::showRules);
     connect(m_coverPage, &CoverPage::settingsRequested, this, &MainWindow::showSettings);
 
+    // Cover -> Custom editor / Import shelf
+    connect(m_coverPage, &CoverPage::customMapRequested, this, [this] {
+        m_customPage->resetToChooser();
+        transitionTo(m_customPage, MonumentTheme::coverPalette(), QPointF(0.0, -1.0));
+    });
+    connect(m_coverPage, &CoverPage::importRequested, this, [this] {
+        m_importPage->refresh();
+        transitionTo(m_importPage, MonumentTheme::coverPalette(), QPointF(0.0, -1.0));
+    });
+    connect(m_customPage, &CustomMapPage::backRequested, this, [this] {
+        m_coverPage->resetDoorState();
+        m_coverPage->refreshProgress();
+        transitionTo(m_coverPage, MonumentTheme::coverPalette(), QPointF(0.0, 1.0));
+    });
+    connect(m_importPage, &ImportPage::backRequested, this, [this] {
+        m_coverPage->resetDoorState();
+        m_coverPage->refreshProgress();
+        transitionTo(m_coverPage, MonumentTheme::coverPalette(), QPointF(0.0, 1.0));
+    });
+    connect(m_customPage, &CustomMapPage::libraryChanged, this, [this] {
+        m_importPage->refresh();
+    });
+    connect(m_customPage, &CustomMapPage::playRequested, this, [this](const Puzzle &puzzle) {
+        m_gameOrigin = GameOrigin::Custom;
+        m_gamePage->startPuzzle(puzzle);
+        transitionTo(m_gamePage, MonumentTheme::paletteFor(puzzle.difficulty), QPointF(0.0, -1.0));
+    });
+    connect(m_importPage, &ImportPage::mapSelected, this, [this](const Puzzle &puzzle) {
+        m_gameOrigin = GameOrigin::Import;
+        m_gamePage->startPuzzle(puzzle);
+        transitionTo(m_gamePage, MonumentTheme::paletteFor(puzzle.difficulty), QPointF(0.0, -1.0));
+    });
+
     // Chapters -> Cover / Chapter Levels (aligned with the island's bridge vector!)
     connect(m_difficultyPage, &DifficultyPage::backRequested, this, [this] {
         m_coverPage->resetDoorState();
@@ -183,16 +222,30 @@ MainWindow::MainWindow(QWidget *parent)
     });
     connect(m_levelSelectPage, &LevelSelectPage::puzzleSelected, this,
             [this](const Puzzle &puzzle) {
+                m_gameOrigin = GameOrigin::Library;
                 m_gamePage->startPuzzle(puzzle);
                 transitionTo(m_gamePage, MonumentTheme::paletteFor(puzzle.difficulty),
                              QPointF(0.0, -1.0));
             });
 
-    // Game -> LevelSelect
+    // Game -> back to wherever the puzzle was launched from
     connect(m_gamePage, &GamePage::backRequested, this, [this] {
-        m_levelSelectPage->refresh();
-        const Difficulty diff = m_session->puzzle().difficulty;
-        transitionTo(m_levelSelectPage, MonumentTheme::paletteFor(diff), QPointF(0.0, 1.0));
+        switch (m_gameOrigin) {
+        case GameOrigin::Custom:
+            transitionTo(m_customPage, MonumentTheme::coverPalette(), QPointF(0.0, 1.0));
+            break;
+        case GameOrigin::Import:
+            m_importPage->refresh();
+            transitionTo(m_importPage, MonumentTheme::coverPalette(), QPointF(0.0, 1.0));
+            break;
+        case GameOrigin::Library:
+        default:
+            m_levelSelectPage->refresh();
+            transitionTo(m_levelSelectPage,
+                         MonumentTheme::paletteFor(m_session->puzzle().difficulty),
+                         QPointF(0.0, 1.0));
+            break;
+        }
     });
     connect(m_gamePage, &GamePage::rulesRequested, this, &MainWindow::showRules);
     connect(m_gamePage, &GamePage::settingsRequested, this, &MainWindow::showSettings);
@@ -266,6 +319,8 @@ void MainWindow::applyAnimationSettings()
     m_coverPage->setAnimationsEnabled(m_animationsEnabled);
     m_difficultyPage->setAnimationsEnabled(m_animationsEnabled);
     m_levelSelectPage->setAnimationsEnabled(m_animationsEnabled);
+    m_customPage->setAnimationsEnabled(m_animationsEnabled);
+    m_importPage->setAnimationsEnabled(m_animationsEnabled);
     if (!m_animationsEnabled)
         static_cast<PageTransitionOverlay *>(m_transitionOverlay)->stopImmediate();
 }
