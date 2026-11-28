@@ -57,6 +57,11 @@ void NonogramTests::testSolverCounts()
     const auto sols = NonogramSolver::solve(2, lRows, lCols, 2);
     QCOMPARE(sols.size(), 1);
     QCOMPARE(sols.first(), QStringList({QStringLiteral("##"), QStringLiteral("#.")}));
+
+    QVERIFY(!NonogramSolver::hasUniqueSolution(
+        2, {QStringLiteral("#."), QStringLiteral(".#")}));
+    QVERIFY(NonogramSolver::hasUniqueSolution(
+        2, {QStringLiteral("##"), QStringLiteral("#.")}));
 }
 
 void NonogramTests::testAllLibraryPuzzlesValidAndUnique()

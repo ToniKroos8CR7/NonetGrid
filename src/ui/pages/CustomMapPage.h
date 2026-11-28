@@ -21,6 +21,7 @@ class MonumentCard;
 /**
  * Two stage authoring flow: pick a difficulty (which fixes the grid size), then
  * paint the pattern on an empty canvas and save it as a `.ngmap` document.
+ * Only patterns whose row and column clues have a unique solution are accepted.
  */
 class CustomMapPage : public QWidget
 {

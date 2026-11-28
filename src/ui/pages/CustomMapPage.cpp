@@ -1,6 +1,7 @@
 #include "ui/pages/CustomMapPage.h"
 
 #include "audio/PianoAudioEngine.h"
+#include "core/solver/NonogramSolver.h"
 #include "ui/components/MapEditorWidget.h"
 #include "ui/components/MonumentButton.h"
 #include "ui/components/MonumentCard.h"
@@ -303,6 +304,13 @@ MapDocument CustomMapPage::documentFromEditor(QString *error) const
     if (doc.filledCount() <= 0) {
         if (error)
             *error = QStringLiteral("请至少画上一个方块");
+        doc.valid = false;
+        return doc;
+    }
+
+    if (!NonogramSolver::hasUniqueSolution(doc.size, doc.rows)) {
+        if (error)
+            *error = QStringLiteral("该图案不是唯一解，不能做成关卡；请修改图案后再试");
         doc.valid = false;
         return doc;
     }
