@@ -29,6 +29,7 @@ public:
 
     void startPuzzle(const Puzzle &puzzle);
     void applySettings();
+    void saveProgress();
 
 signals:
     void backRequested();
@@ -46,6 +47,7 @@ private:
     void showVictoryStage(bool immediate);
     void toggleDrawMode();
     void startNextPuzzle();
+    void resetCurrentPuzzle();
 
     GameSession *m_session = nullptr;
     ProgressStore *m_progressStore = nullptr;

@@ -243,15 +243,19 @@ GamePage::GamePage(GameSession *session, ProgressStore *progressStore, QWidget *
     connect(m_timer, &QTimer::timeout, this, [this] {
         ++m_seconds;
         m_timeLabel->setText(MonumentTheme::formatDuration(m_seconds));
+        if (m_seconds % 5 == 0)
+            saveProgress();
     });
 
     // Wiring
     connect(m_backBtn, &MonumentButton::clicked, this, [this] {
+        saveProgress();
         stopVictoryChoreography();
         m_timer->stop();
         emit backRequested();
     });
     connect(m_chooseButton, &MonumentButton::clicked, this, [this] {
+        saveProgress();
         stopVictoryChoreography();
         m_timer->stop();
         emit backRequested();
@@ -283,13 +287,7 @@ GamePage::GamePage(GameSession *session, ProgressStore *progressStore, QWidget *
                 PianoAudioEngine::instance().playHintChime();
         }
     });
-    connect(m_resetButton, &MonumentButton::clicked, this, [this] {
-        stopVictoryChoreography();
-        m_board->setClueOpacity(1.0);
-        m_session->reset();
-        if (!m_timer->isActive())
-            m_timer->start();
-    });
+    connect(m_resetButton, &MonumentButton::clicked, this, &GamePage::resetCurrentPuzzle);
     connect(m_againButton, &MonumentButton::clicked, this, [this] {
         startPuzzle(m_session->puzzle());
     });
@@ -301,6 +299,7 @@ GamePage::GamePage(GameSession *session, ProgressStore *progressStore, QWidget *
 
     connect(m_session, &GameSession::boardChanged, this, &GamePage::updateHud);
     connect(m_session, &GameSession::historyChanged, this, &GamePage::updateHud);
+    connect(m_session, &GameSession::historyChanged, this, &GamePage::saveProgress);
     connect(m_session, &GameSession::puzzleSolved, this, &GamePage::handleSolved);
 
     applySettings();
@@ -308,10 +307,15 @@ GamePage::GamePage(GameSession *session, ProgressStore *progressStore, QWidget *
 
 void GamePage::startPuzzle(const Puzzle &puzzle)
 {
+    saveProgress();
     stopVictoryChoreography();
+    m_timer->stop();
     m_board->setClueOpacity(1.0);
-    m_seconds = 0;
-    m_timeLabel->setText(QStringLiteral("00:00"));
+
+    const InProgressRecord saved = m_progressStore ? m_progressStore->inProgressFor(puzzle)
+                                                   : InProgressRecord{};
+    m_seconds = saved.valid ? saved.seconds : 0;
+    m_timeLabel->setText(MonumentTheme::formatDuration(m_seconds));
 
     const ChapterPalette pal = MonumentTheme::paletteFor(puzzle.difficulty);
 
@@ -341,11 +345,38 @@ void GamePage::startPuzzle(const Puzzle &puzzle)
 
     m_modeSwitch->setCrossMode(false, false);
     m_board->setCrossMode(false);
-    applySettings();
     m_session->loadPuzzle(puzzle);
-    m_timer->start();
+    if (saved.valid)
+        m_session->restoreSnapshot(saved.board, saved.hintsUsed);
+    applySettings();
+    if (!m_session->isSolved())
+        m_timer->start();
     updateHud();
     setFocus();
+}
+
+void GamePage::saveProgress()
+{
+    if (!m_progressStore || !m_session || !m_session->puzzle().valid)
+        return;
+    if (m_session->isSolved()) {
+        m_progressStore->clearInProgress(m_session->puzzle().id);
+        return;
+    }
+    m_progressStore->saveInProgress(m_session->puzzle(), m_seconds,
+                                    m_session->hintsUsed(), m_session->snapshot());
+}
+
+void GamePage::resetCurrentPuzzle()
+{
+    stopVictoryChoreography();
+    m_board->setClueOpacity(1.0);
+    m_seconds = 0;
+    m_timeLabel->setText(MonumentTheme::formatDuration(m_seconds));
+    m_session->reset();
+    saveProgress();
+    if (!m_timer->isActive())
+        m_timer->start();
 }
 
 void GamePage::applySettings()
@@ -419,6 +450,7 @@ void GamePage::handleSolved()
     const Puzzle &puzzle = m_session->puzzle();
     bool isNewRecord = false;
     if (m_progressStore) {
+        m_progressStore->clearInProgress(puzzle.id);
         isNewRecord = m_progressStore->recordCompletion(puzzle.id, m_seconds,
                                                         m_session->hintsUsed());
     }
@@ -499,9 +531,7 @@ void GamePage::keyPressEvent(QKeyEvent *event)
     }
     if (event->key() == Qt::Key_R) {
         PianoAudioEngine::instance().playUiClick();
-        stopVictoryChoreography();
-        m_board->setClueOpacity(1.0);
-        m_session->reset();
+        resetCurrentPuzzle();
         event->accept();
         return;
     }

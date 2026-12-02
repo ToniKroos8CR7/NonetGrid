@@ -12,6 +12,10 @@ void GameSession::loadPuzzle(const Puzzle &puzzle)
     m_puzzle = puzzle;
     const int n = puzzle.size;
     m_cells = QVector<CellState>(n * n, CellState::Unknown);
+    m_automaticCrosses = QVector<bool>(n * n, false);
+    m_retractedCrosses = QVector<bool>(n * n, false);
+    m_rowWasSatisfied = QVector<bool>(n, false);
+    m_colWasSatisfied = QVector<bool>(n, false);
     m_rowClues = puzzle.rowClues();
     m_colClues = puzzle.columnClues();
     m_undo.clear();
@@ -39,6 +43,7 @@ void GameSession::setAutoCross(bool enabled)
         return;
     m_autoCross = enabled;
     if (m_autoCross && !m_solved && m_puzzle.size > 0) {
+        syncLineSatisfactionCache();
         if (applyAutoCross()) {
             const bool solvedNow = checkSolved();
             if (solvedNow)
@@ -162,11 +167,38 @@ int GameSession::hintsUsed() const
     return m_hintsUsed;
 }
 
+GameSession::SessionSnapshot GameSession::snapshot() const
+{
+    return {m_cells, m_automaticCrosses, m_retractedCrosses};
+}
+
+bool GameSession::restoreSnapshot(const SessionSnapshot &snapshot, int hintsUsed)
+{
+    const int n = m_puzzle.size;
+    if (n <= 0 || snapshot.cells.size() != n * n || snapshot.automaticCrosses.size() != n * n ||
+        snapshot.retractedCrosses.size() != n * n)
+        return false;
+    m_cells = snapshot.cells;
+    m_automaticCrosses = snapshot.automaticCrosses;
+    m_retractedCrosses = snapshot.retractedCrosses;
+    syncLineSatisfactionCache();
+    if (hintsUsed >= 0)
+        m_hintsUsed = hintsUsed;
+    m_undo.clear();
+    m_redo.clear();
+    m_inStroke = false;
+    m_strokeChanged = false;
+    m_solved = checkSolved();
+    emit boardChanged();
+    emit historyChanged();
+    return true;
+}
+
 void GameSession::beginStroke()
 {
     if (m_solved || m_puzzle.size <= 0)
         return;
-    m_undo.append(m_cells);
+    m_undo.append(snapshot());
     m_redo.clear();
     m_inStroke = true;
     m_strokeChanged = false;
@@ -183,6 +215,8 @@ bool GameSession::paintCell(int row, int col, CellState target)
         return false;
 
     m_cells[idx] = target;
+    m_automaticCrosses[idx] = false;
+    m_retractedCrosses[idx] = false;
     m_strokeChanged = true;
     if (m_autoCross)
         applyAutoCross();
@@ -215,8 +249,12 @@ void GameSession::undo()
 {
     if (m_undo.isEmpty())
         return;
-    m_redo.append(m_cells);
-    m_cells = m_undo.takeLast();
+    m_redo.append(snapshot());
+    const SessionSnapshot previous = m_undo.takeLast();
+    m_cells = previous.cells;
+    m_automaticCrosses = previous.automaticCrosses;
+    m_retractedCrosses = previous.retractedCrosses;
+    syncLineSatisfactionCache();
     m_solved = checkSolved();
     emit boardChanged();
     emit historyChanged();
@@ -226,8 +264,12 @@ void GameSession::redo()
 {
     if (m_redo.isEmpty())
         return;
-    m_undo.append(m_cells);
-    m_cells = m_redo.takeLast();
+    m_undo.append(snapshot());
+    const SessionSnapshot next = m_redo.takeLast();
+    m_cells = next.cells;
+    m_automaticCrosses = next.automaticCrosses;
+    m_retractedCrosses = next.retractedCrosses;
+    syncLineSatisfactionCache();
     const bool newlySolved = !m_solved && checkSolved();
     m_solved = checkSolved();
     emitStateChanges(newlySolved);
@@ -237,10 +279,13 @@ void GameSession::reset()
 {
     if (m_puzzle.size <= 0)
         return;
-    m_undo.append(m_cells);
+    m_undo.append(snapshot());
     m_redo.clear();
     m_cells.fill(CellState::Unknown);
+    m_automaticCrosses.fill(false);
+    m_retractedCrosses.fill(false);
     m_solved = false;
+    syncLineSatisfactionCache();
     if (m_autoCross)
         applyAutoCross();
     emit boardChanged();
@@ -313,36 +358,69 @@ bool GameSession::applyAutoCross()
 {
     const int n = m_puzzle.size;
     bool anyChanged = false;
-    bool changed = true;
 
-    while (changed) {
-        changed = false;
-        for (int row = 0; row < n; ++row) {
-            if (!isLineSatisfied(true, row))
+    for (int pass = 0; pass < 2; ++pass) {
+        const bool isRow = pass == 0;
+        for (int index = 0; index < n; ++index) {
+            const bool satisfied = isLineSatisfied(isRow, index);
+            const bool wasSatisfied = isRow ? m_rowWasSatisfied.at(index)
+                                            : m_colWasSatisfied.at(index);
+            if (satisfied == wasSatisfied)
                 continue;
-            for (int col = 0; col < n; ++col) {
-                CellState &cell = m_cells[row * n + col];
-                if (cell == CellState::Unknown) {
-                    cell = CellState::Crossed;
-                    changed = true;
-                    anyChanged = true;
-                }
-            }
-        }
-        for (int col = 0; col < n; ++col) {
-            if (!isLineSatisfied(false, col))
-                continue;
-            for (int row = 0; row < n; ++row) {
-                CellState &cell = m_cells[row * n + col];
-                if (cell == CellState::Unknown) {
-                    cell = CellState::Crossed;
-                    changed = true;
+
+            for (int cellIndex = 0; cellIndex < n; ++cellIndex) {
+                const int row = isRow ? index : cellIndex;
+                const int col = isRow ? cellIndex : index;
+                const int gridIndex = row * n + col;
+                if (satisfied) {
+                    m_retractedCrosses[gridIndex] = false;
+                } else if (m_automaticCrosses.at(gridIndex) &&
+                           m_cells.at(gridIndex) == CellState::Crossed) {
+                    m_cells[gridIndex] = CellState::Unknown;
+                    m_automaticCrosses[gridIndex] = false;
+                    m_retractedCrosses[gridIndex] = true;
                     anyChanged = true;
                 }
             }
         }
     }
+
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (int pass = 0; pass < 2; ++pass) {
+            const bool isRow = pass == 0;
+            for (int index = 0; index < n; ++index) {
+                if (!isLineSatisfied(isRow, index))
+                    continue;
+                for (int cellIndex = 0; cellIndex < n; ++cellIndex) {
+                    const int row = isRow ? index : cellIndex;
+                    const int col = isRow ? cellIndex : index;
+                    const int gridIndex = row * n + col;
+                    CellState &cell = m_cells[gridIndex];
+                    if (cell == CellState::Unknown && !m_retractedCrosses.at(gridIndex)) {
+                        cell = CellState::Crossed;
+                        m_automaticCrosses[gridIndex] = true;
+                        changed = true;
+                        anyChanged = true;
+                    }
+                }
+            }
+        }
+    }
+    syncLineSatisfactionCache();
     return anyChanged;
+}
+
+void GameSession::syncLineSatisfactionCache()
+{
+    const int n = m_puzzle.size;
+    m_rowWasSatisfied = QVector<bool>(n, false);
+    m_colWasSatisfied = QVector<bool>(n, false);
+    for (int i = 0; i < n; ++i) {
+        m_rowWasSatisfied[i] = isLineSatisfied(true, i);
+        m_colWasSatisfied[i] = isLineSatisfied(false, i);
+    }
 }
 
 bool GameSession::checkSolved() const

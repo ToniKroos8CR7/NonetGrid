@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/model/Puzzle.h"
+#include "core/session/GameSession.h"
 
 #include <QObject>
 #include <QString>
@@ -20,6 +20,13 @@ struct AppSettings {
     bool soundEnabled = true;
 };
 
+struct InProgressRecord {
+    bool valid = false;
+    int seconds = 0;
+    int hintsUsed = 0;
+    GameSession::SessionSnapshot board;
+};
+
 class ProgressStore : public QObject
 {
     Q_OBJECT
@@ -30,6 +37,10 @@ public:
 
     PuzzleRecord recordFor(const QString &puzzleId) const;
     bool recordCompletion(const QString &puzzleId, int seconds, int hintsUsed);
+    void saveInProgress(const Puzzle &puzzle, int seconds, int hintsUsed,
+                        const GameSession::SessionSnapshot &board);
+    InProgressRecord inProgressFor(const Puzzle &puzzle) const;
+    void clearInProgress(const QString &puzzleId);
 
     int solvedCount() const;
     int solvedCountFor(Difficulty difficulty) const;

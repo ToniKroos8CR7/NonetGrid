@@ -19,6 +19,12 @@ class GameSession : public QObject
     Q_OBJECT
 
 public:
+    struct SessionSnapshot {
+        QVector<CellState> cells;
+        QVector<bool> automaticCrosses;
+        QVector<bool> retractedCrosses;
+    };
+
     explicit GameSession(QObject *parent = nullptr);
 
     void loadPuzzle(const Puzzle &puzzle);
@@ -41,6 +47,8 @@ public:
     bool canUndo() const;
     bool canRedo() const;
     int hintsUsed() const;
+    SessionSnapshot snapshot() const;
+    bool restoreSnapshot(const SessionSnapshot &snapshot, int hintsUsed = -1);
 
     void beginStroke();
     bool paintCell(int row, int col, CellState target);
@@ -60,14 +68,19 @@ signals:
 private:
     bool applyAutoCross();
     bool checkSolved() const;
+    void syncLineSatisfactionCache();
     void emitStateChanges(bool newlySolved);
 
     Puzzle m_puzzle;
     QVector<CellState> m_cells;
     QVector<QVector<int>> m_rowClues;
     QVector<QVector<int>> m_colClues;
-    QVector<QVector<CellState>> m_undo;
-    QVector<QVector<CellState>> m_redo;
+    QVector<SessionSnapshot> m_undo;
+    QVector<SessionSnapshot> m_redo;
+    QVector<bool> m_automaticCrosses;
+    QVector<bool> m_retractedCrosses;
+    QVector<bool> m_rowWasSatisfied;
+    QVector<bool> m_colWasSatisfied;
     bool m_autoCross = true;
     bool m_solved = false;
     bool m_inStroke = false;

@@ -26,7 +26,10 @@ private slots:
     void testAllLibraryPuzzlesValidAndUnique();
     void testGameSessionStrokeUndoRedoAndSolve();
     void testGameSessionHintCorrectsMistake();
+    void testAutomaticCrossRetractsAndPreservesManualCrosses();
+    void testAutomaticCrossRetractsWhenOtherLineRemainsSatisfied();
     void testProgressStorePersistence();
+    void testInProgressPersistence();
     void testMapDocumentRoundTrip();
     void testMapDocumentRejectsBrokenFiles();
     void testMapDocumentTolerantDecoding();
@@ -166,6 +169,116 @@ void NonogramTests::testGameSessionHintCorrectsMistake()
     QCOMPARE(filled, QPoint(0, 0));
     QCOMPARE(session.cellAt(0, 0), CellState::Filled);
     QCOMPARE(session.hintsUsed(), 2);
+}
+
+void NonogramTests::testAutomaticCrossRetractsAndPreservesManualCrosses()
+{
+    Puzzle puzzle;
+    puzzle.id = QStringLiteral("test_auto_cross_retraction");
+    puzzle.size = 3;
+    puzzle.rows = {QStringLiteral("###"), QStringLiteral("#.."), QStringLiteral("...")};
+    puzzle.valid = true;
+
+    GameSession session;
+    session.loadPuzzle(puzzle);
+    session.beginStroke();
+    session.paintCell(1, 1, CellState::Crossed);
+    session.endStroke();
+
+    session.beginStroke();
+    session.paintCell(0, 0, CellState::Filled);
+    session.paintCell(0, 1, CellState::Filled);
+    session.paintCell(0, 2, CellState::Filled);
+    session.endStroke();
+    QCOMPARE(session.cellAt(1, 1), CellState::Crossed);
+    QCOMPARE(session.cellAt(1, 2), CellState::Crossed);
+
+    session.beginStroke();
+    session.paintCell(0, 2, CellState::Unknown);
+    session.endStroke();
+    QCOMPARE(session.cellAt(1, 1), CellState::Crossed);
+    QCOMPARE(session.cellAt(1, 2), CellState::Unknown);
+    QCOMPARE(session.cellAt(2, 0), CellState::Crossed);
+
+    session.undo();
+    QCOMPARE(session.cellAt(1, 2), CellState::Crossed);
+    session.redo();
+    QCOMPARE(session.cellAt(1, 2), CellState::Unknown);
+}
+
+void NonogramTests::testAutomaticCrossRetractsWhenOtherLineRemainsSatisfied()
+{
+    Puzzle puzzle;
+    puzzle.id = QStringLiteral("test_fourteen_cell_column");
+    puzzle.size = 15;
+    puzzle.rows = QStringList(14, QStringLiteral("#.............."));
+    puzzle.rows[0] = QStringLiteral("##..............");
+    puzzle.rows.append(QStringLiteral("..............."));
+    puzzle.valid = true;
+
+    GameSession session;
+    session.loadPuzzle(puzzle);
+    session.beginStroke();
+    for (int row = 0; row < 14; ++row)
+        session.paintCell(row, 0, CellState::Filled);
+    session.endStroke();
+    QVERIFY(!session.isSolved());
+    QCOMPARE(session.cellAt(14, 0), CellState::Crossed);
+
+    session.beginStroke();
+    session.paintCell(5, 0, CellState::Unknown);
+    session.endStroke();
+    QCOMPARE(session.cellAt(14, 0), CellState::Unknown);
+
+    const auto saved = session.snapshot();
+    GameSession restored;
+    restored.loadPuzzle(puzzle);
+    QVERIFY(restored.restoreSnapshot(saved));
+    restored.setAutoCross(false);
+    restored.setAutoCross(true);
+    QCOMPARE(restored.cellAt(14, 0), CellState::Unknown);
+
+    session.beginStroke();
+    session.paintCell(5, 0, CellState::Filled);
+    session.endStroke();
+    QCOMPARE(session.cellAt(14, 0), CellState::Crossed);
+}
+
+void NonogramTests::testInProgressPersistence()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    ProgressStore store(dir.filePath(QStringLiteral("progress.ini")));
+
+    Puzzle puzzle;
+    puzzle.id = QStringLiteral("test_saved_session");
+    puzzle.size = 3;
+    puzzle.rows = {QStringLiteral("###"), QStringLiteral("#.."), QStringLiteral("...")};
+    puzzle.valid = true;
+
+    GameSession session;
+    session.loadPuzzle(puzzle);
+    session.beginStroke();
+    session.paintCell(0, 0, CellState::Filled);
+    session.paintCell(0, 1, CellState::Filled);
+    session.paintCell(0, 2, CellState::Filled);
+    session.endStroke();
+    store.saveInProgress(puzzle, 42, 2, session.snapshot());
+
+    const InProgressRecord saved = store.inProgressFor(puzzle);
+    QVERIFY(saved.valid);
+    QCOMPARE(saved.seconds, 42);
+    QCOMPARE(saved.hintsUsed, 2);
+
+    GameSession restored;
+    restored.loadPuzzle(puzzle);
+    QVERIFY(restored.restoreSnapshot(saved.board, saved.hintsUsed));
+    QCOMPARE(restored.cellAt(0, 2), CellState::Filled);
+    QCOMPARE(restored.cellAt(1, 2), CellState::Crossed);
+    QCOMPARE(restored.hintsUsed(), 2);
+
+    store.clearInProgress(puzzle.id);
+    QVERIFY(!store.inProgressFor(puzzle).valid);
 }
 
 void NonogramTests::testProgressStorePersistence()

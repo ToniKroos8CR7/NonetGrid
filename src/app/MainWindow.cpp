@@ -263,6 +263,7 @@ MainWindow::MainWindow(QWidget *parent)
 
 MainWindow::~MainWindow()
 {
+    m_gamePage->saveProgress();
     if (qApp)
         qApp->removeEventFilter(this);
 }
