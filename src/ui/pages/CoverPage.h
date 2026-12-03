@@ -22,6 +22,7 @@ signals:
     void startRequested();
     void customMapRequested();
     void importRequested();
+    void lanRequested();
     void rulesRequested();
     void settingsRequested();
 
@@ -38,6 +39,7 @@ private:
     MonumentButton *m_startBtn = nullptr;
     MonumentButton *m_customBtn = nullptr;
     MonumentButton *m_importBtn = nullptr;
+    MonumentButton *m_lanBtn = nullptr;
     MonumentButton *m_rulesBtn = nullptr;
     MonumentButton *m_settingsBtn = nullptr;
     bool m_entering = false;

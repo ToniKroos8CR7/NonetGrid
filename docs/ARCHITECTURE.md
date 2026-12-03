@@ -14,6 +14,7 @@ NonetGrid/
 ├── src/
 │   ├── app/                    # 应用入口与顶层窗口导航调度（含方向转场与全局指针交互）
 │   ├── audio/                  # 基于 Windows waveOut 的实时复音毛毡钢琴合成器（PianoAudioEngine）
+│   ├── net/                    # 局域网 1v1：房间协议（LanProtocol）、UDP 房间发现（LanDiscovery）与 TCP 对局状态机（LanPeer）
 │   ├── core/
 │   │   ├── model/              # 领域模型（Puzzle）、12 道唯一解关卡库（PuzzleLibrary）与 .ngmap 编解码（MapDocument）
 │   │   ├── solver/             # 约束传播 + 回溯求解与唯一解验证器（NonogramSolver）
@@ -23,7 +24,7 @@ NonetGrid/
 │   └── ui/
 │       ├── components/         # 交互背景、涟漪层、拱门卡片、按钮、滑块切换、棋盘、3D 雕塑预览与地图编辑画布
 │       ├── overlays/           # 规则指引浮层与偏好设置浮层（含装饰动效与钢琴音效开关）
-│       └── pages/              # 首页机关、浮岛章节页、关卡选择页、对局页，以及自定义关卡页与导入关卡页
+│       └── pages/              # 首页机关、浮岛章节页、关卡选择页、对局页、自定义关卡页、导入关卡页与局域网对战大厅
 ├── tests/
 │   └── tst_nonogram.cpp        # Qt Test 单元测试
 └── out/                        # 构建与发布产物输出目录（不纳入版本控制）

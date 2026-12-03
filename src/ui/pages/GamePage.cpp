@@ -63,8 +63,14 @@ GamePage::GamePage(GameSession *session, ProgressStore *progressStore, QWidget *
     m_timeLabel->setAlignment(Qt::AlignCenter);
     m_timeLabel->setFont(MonumentTheme::tabularFont(12, QFont::Normal));
 
+    m_opponentLabel = new QLabel;
+    m_opponentLabel->setAlignment(Qt::AlignCenter);
+    m_opponentLabel->setFont(MonumentTheme::uiFont(11));
+    m_opponentLabel->hide();
+
     centerTitle->addWidget(m_titleLabel);
     centerTitle->addWidget(m_timeLabel);
+    centerTitle->addWidget(m_opponentLabel);
 
     m_rulesBtn = new MonumentButton(QString(), MonumentButton::Variant::CircleStone);
     m_rulesBtn->setFixedSize(38, 38);
@@ -307,13 +313,48 @@ GamePage::GamePage(GameSession *session, ProgressStore *progressStore, QWidget *
 
 void GamePage::startPuzzle(const Puzzle &puzzle)
 {
-    saveProgress();
+    m_versus = false;
+    m_opponentName.clear();
+    if (m_opponentLabel)
+        m_opponentLabel->hide();
+    if (m_chooseButton)
+        m_chooseButton->setText(QStringLiteral("返回"));
+    startPuzzleInternal(puzzle, true);
+}
+
+void GamePage::startVersusPuzzle(const Puzzle &puzzle, const QString &opponentName)
+{
+    m_versus = true;
+    m_opponentName = opponentName;
+    if (m_opponentLabel) {
+        m_opponentLabel->setText(QStringLiteral("对阵 %1 · 对手解题中…").arg(opponentName));
+        m_opponentLabel->show();
+    }
+    startPuzzleInternal(puzzle, false);
+    m_versusClock.start();
+}
+
+void GamePage::setVersusOpponentFinished(qint64 elapsedMs)
+{
+    if (!m_versus || !m_opponentLabel)
+        return;
+    m_opponentLabel->setText(QStringLiteral("对阵 %1 · 对手已完成 %2")
+                                 .arg(m_opponentName,
+                                      MonumentTheme::formatDuration(
+                                          static_cast<int>(qMax<qint64>(0, elapsedMs) / 1000))));
+}
+
+void GamePage::startPuzzleInternal(const Puzzle &puzzle, bool resumeProgress)
+{
+    if (resumeProgress)
+        saveProgress();
     stopVictoryChoreography();
     m_timer->stop();
     m_board->setClueOpacity(1.0);
 
-    const InProgressRecord saved = m_progressStore ? m_progressStore->inProgressFor(puzzle)
-                                                   : InProgressRecord{};
+    const InProgressRecord saved = (resumeProgress && m_progressStore)
+                                       ? m_progressStore->inProgressFor(puzzle)
+                                       : InProgressRecord{};
     m_seconds = saved.valid ? saved.seconds : 0;
     m_timeLabel->setText(MonumentTheme::formatDuration(m_seconds));
 
@@ -345,6 +386,16 @@ void GamePage::startPuzzle(const Puzzle &puzzle)
 
     m_modeSwitch->setCrossMode(false, false);
     m_board->setCrossMode(false);
+
+    m_nextButton->setVisible(true);
+    m_againButton->setVisible(true);
+    m_chooseButton->setVisible(true);
+    if (m_opponentLabel) {
+        m_opponentLabel->setStyleSheet(QStringLiteral("background: transparent; color: %1;")
+                                           .arg(pal.accent.name()));
+        m_opponentLabel->setVisible(m_versus);
+    }
+
     m_session->loadPuzzle(puzzle);
     if (saved.valid)
         m_session->restoreSnapshot(saved.board, saved.hintsUsed);
@@ -357,6 +408,8 @@ void GamePage::startPuzzle(const Puzzle &puzzle)
 
 void GamePage::saveProgress()
 {
+    if (m_versus)
+        return;
     if (!m_progressStore || !m_session || !m_session->puzzle().valid)
         return;
     if (m_session->isSolved()) {
@@ -372,6 +425,8 @@ void GamePage::resetCurrentPuzzle()
     stopVictoryChoreography();
     m_board->setClueOpacity(1.0);
     m_seconds = 0;
+    if (m_versus)
+        m_versusClock.restart();
     m_timeLabel->setText(MonumentTheme::formatDuration(m_seconds));
     m_session->reset();
     saveProgress();
@@ -448,6 +503,36 @@ void GamePage::handleSolved()
     m_timer->stop();
     PianoAudioEngine::instance().playVictoryMelody();
     const Puzzle &puzzle = m_session->puzzle();
+
+    if (m_versus) {
+        const qint64 elapsed = m_versusClock.isValid()
+                                   ? m_versusClock.elapsed()
+                                   : static_cast<qint64>(m_seconds) * 1000;
+
+        m_victoryPreview->setPuzzle(puzzle);
+        m_victoryPreview->setRevealed(true);
+        m_victoryPreview->setIsometricMonument(true);
+        m_victoryTitle->setText(QStringLiteral("已完成"));
+        m_victoryTime->setText(MonumentTheme::formatDuration(m_seconds));
+        if (m_opponentLabel) {
+            m_opponentLabel->setText(QStringLiteral("对阵 %1 · 等待结算…").arg(m_opponentName));
+        }
+        m_nextButton->setVisible(false);
+        m_againButton->setVisible(false);
+        m_chooseButton->setVisible(true);
+        m_chooseButton->setText(QStringLiteral("离开对战"));
+
+        if (!m_animationsEnabled) {
+            m_board->setClueOpacity(0.0);
+            showVictoryStage(true);
+        } else {
+            m_victoryHoldTimer->start();
+        }
+
+        emit versusFinished(elapsed, m_session->hintsUsed());
+        return;
+    }
+
     bool isNewRecord = false;
     if (m_progressStore) {
         m_progressStore->clearInProgress(puzzle.id);

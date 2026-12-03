@@ -5,6 +5,8 @@
 #include "core/solver/NonogramSolver.h"
 #include "core/storage/CustomMapStore.h"
 #include "core/storage/ProgressStore.h"
+#include "net/LanPeer.h"
+#include "net/LanProtocol.h"
 
 #include <QDir>
 #include <QFile>
@@ -34,6 +36,9 @@ private slots:
     void testMapDocumentRejectsBrokenFiles();
     void testMapDocumentTolerantDecoding();
     void testCustomMapStoreImportAndList();
+    void testLanProtocolRoundTrip();
+    void testLanProtocolRejectsGarbage();
+    void testLanPeerHandshakeAndFinish();
 };
 
 void NonogramTests::testClueComputation()
@@ -435,6 +440,105 @@ void NonogramTests::testCustomMapStoreImportAndList()
     QVERIFY(!store.importFile(broken, &error).valid);
     QVERIFY(!error.isEmpty());
     QCOMPARE(store.documents().size(), 2);
+}
+
+void NonogramTests::testLanProtocolRoundTrip()
+{
+    using namespace nonetgrid::lan;
+
+    const Message hello = makeHello(QStringLiteral("小明"));
+    const Message helloBack = Message::decode(hello.encode());
+    QCOMPARE(helloBack.type, MessageType::Hello);
+    QCOMPARE(playerNameOf(helloBack), QStringLiteral("小明"));
+
+    const Message welcome = makeWelcome(QStringLiteral("room-1"), QStringLiteral("房主"),
+                                        Difficulty::Hard);
+    const Message welcomeBack = Message::decode(welcome.encode());
+    QCOMPARE(welcomeBack.type, MessageType::Welcome);
+    QCOMPARE(roomIdOf(welcomeBack), QStringLiteral("room-1"));
+    QCOMPARE(hostNameOf(welcomeBack), QStringLiteral("房主"));
+    bool ok = false;
+    QCOMPARE(difficultyOf(welcomeBack, &ok), Difficulty::Hard);
+    QVERIFY(ok);
+
+    const Puzzle puzzle = PuzzleLibrary::puzzles(Difficulty::Medium).value(0);
+    QVERIFY(puzzle.valid);
+    const Message start = makeStart(puzzle, 3000);
+    const Message startBack = Message::decode(start.encode());
+    QCOMPARE(startBack.type, MessageType::Start);
+    QCOMPARE(countdownOf(startBack), 3000);
+    const Puzzle transmitted = puzzleOf(startBack);
+    QVERIFY(transmitted.valid);
+    QCOMPARE(transmitted.id, puzzle.id);
+    QCOMPARE(transmitted.size, puzzle.size);
+    QCOMPARE(transmitted.rows, puzzle.rows);
+
+    const Message finishBack = Message::decode(makeFinish(8342, 2).encode());
+    QCOMPARE(finishBack.type, MessageType::Finish);
+    QCOMPARE(elapsedMsOf(finishBack), 8342LL);
+    QCOMPARE(hintsOf(finishBack), 2);
+
+    const Message announceBack = Message::decode(
+        makeAnnounce(QStringLiteral("room-2"), QStringLiteral("Bob"), Difficulty::Easy, 46000).encode());
+    QCOMPARE(announceBack.type, MessageType::Announce);
+    QCOMPARE(roomIdOf(announceBack), QStringLiteral("room-2"));
+    QCOMPARE(tcpPortOf(announceBack), quint16(46000));
+}
+
+void NonogramTests::testLanProtocolRejectsGarbage()
+{
+    using namespace nonetgrid::lan;
+
+    QCOMPARE(Message::decode("").type, MessageType::Unknown);
+    QCOMPARE(Message::decode("not json").type, MessageType::Unknown);
+    QCOMPARE(Message::decode(R"({"v":1})").type, MessageType::Unknown);
+    QCOMPARE(Message::decode(R"({"t":"mystery"})").type, MessageType::Unknown);
+
+    Message brokenStart;
+    brokenStart.type = MessageType::Start;
+    QVERIFY(!puzzleOf(Message::decode(brokenStart.encode())).valid);
+}
+
+void NonogramTests::testLanPeerHandshakeAndFinish()
+{
+    using namespace nonetgrid::lan;
+
+    LanPeer host;
+    host.setDiscoveryEnabled(false);
+    QString error;
+    QVERIFY2(host.host(0, QStringLiteral("Host"), QStringLiteral("测试房间"),
+                       Difficulty::Easy, &error),
+             qPrintable(error));
+    QVERIFY(host.tcpPort() != 0);
+
+    LanPeer guest;
+    guest.setDiscoveryEnabled(false);
+    QSignalSpy guestJoined(&guest, &LanPeer::joined);
+    QSignalSpy hostJoined(&host, &LanPeer::opponentJoined);
+
+    QVERIFY2(guest.join(QHostAddress::LocalHost, host.tcpPort(), QStringLiteral("Guest"), &error),
+             qPrintable(error));
+    QTRY_COMPARE_WITH_TIMEOUT(guestJoined.count(), 1, 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(hostJoined.count(), 1, 5000);
+    QCOMPARE(host.opponentName(), QStringLiteral("Guest"));
+    QCOMPARE(guest.opponentName(), QStringLiteral("Host"));
+    QVERIFY(host.isConnected());
+
+    QVERIFY(host.beginRace(1000));
+    QTRY_VERIFY_WITH_TIMEOUT(guest.state() == LanPeer::State::Starting, 5000);
+    QCOMPARE(guest.state(), LanPeer::State::Starting);
+    QVERIFY(host.puzzle().valid);
+    QCOMPARE(guest.puzzle().id, host.puzzle().id);
+    QCOMPARE(guest.puzzle().size, host.puzzle().size);
+
+    QSignalSpy guestFinish(&guest, &LanPeer::opponentFinished);
+    host.reportLocalFinished(1234, 0);
+    QTRY_COMPARE_WITH_TIMEOUT(guestFinish.count(), 1, 5000);
+    QCOMPARE(guestFinish.first().at(0).toLongLong(), 1234LL);
+
+    QSignalSpy guestLeft(&guest, &LanPeer::opponentLeft);
+    host.leave();
+    QTRY_COMPARE_WITH_TIMEOUT(guestLeft.count(), 1, 5000);
 }
 
 QTEST_MAIN(NonogramTests)

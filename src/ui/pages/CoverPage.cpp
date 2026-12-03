@@ -450,19 +450,27 @@ CoverPage::CoverPage(ProgressStore *progressStore, QWidget *parent)
     m_customBtn = new MonumentButton(QStringLiteral("自定义关卡"),
                                      MonumentButton::Variant::StoneVellum);
     m_customBtn->setChapterPalette(pal);
-    m_customBtn->setFontSize(13);
-    m_customBtn->setFixedSize(118, 38);
+    m_customBtn->setFontSize(12);
+    m_customBtn->setFixedSize(104, 38);
     m_customBtn->setToolTip(QStringLiteral("在空白画布上绘制并导出关卡"));
 
     m_importBtn = new MonumentButton(QStringLiteral("导入关卡"),
                                      MonumentButton::Variant::StoneVellum);
     m_importBtn->setChapterPalette(pal);
-    m_importBtn->setFontSize(13);
-    m_importBtn->setFixedSize(118, 38);
+    m_importBtn->setFontSize(12);
+    m_importBtn->setFixedSize(104, 38);
     m_importBtn->setToolTip(QStringLiteral("浏览与导入外部 .ngmap 关卡"));
+
+    m_lanBtn = new MonumentButton(QStringLiteral("局域网对战"),
+                                  MonumentButton::Variant::StoneVellum);
+    m_lanBtn->setChapterPalette(pal);
+    m_lanBtn->setFontSize(12);
+    m_lanBtn->setFixedSize(104, 38);
+    m_lanBtn->setToolTip(QStringLiteral("和同一局域网的朋友比谁先解完"));
 
     minorRow->addWidget(m_customBtn);
     minorRow->addWidget(m_importBtn);
+    minorRow->addWidget(m_lanBtn);
     minorRow->addStretch();
 
     root->addSpacing(2);
@@ -478,6 +486,7 @@ CoverPage::CoverPage(ProgressStore *progressStore, QWidget *parent)
     connect(m_settingsBtn, &MonumentButton::clicked, this, &CoverPage::settingsRequested);
     connect(m_customBtn, &MonumentButton::clicked, this, &CoverPage::customMapRequested);
     connect(m_importBtn, &MonumentButton::clicked, this, &CoverPage::importRequested);
+    connect(m_lanBtn, &MonumentButton::clicked, this, &CoverPage::lanRequested);
 
     if (m_progressStore) {
         connect(m_progressStore, &ProgressStore::progressChanged,
@@ -506,6 +515,7 @@ void CoverPage::setAnimationsEnabled(bool enabled)
     m_startBtn->setAnimationsEnabled(enabled);
     m_customBtn->setAnimationsEnabled(enabled);
     m_importBtn->setAnimationsEnabled(enabled);
+    m_lanBtn->setAnimationsEnabled(enabled);
     m_rulesBtn->setAnimationsEnabled(enabled);
     m_settingsBtn->setAnimationsEnabled(enabled);
 }

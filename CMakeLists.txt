@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets Network)
 qt_standard_project_setup()
 
 add_library(nonetgrid_core STATIC
@@ -38,6 +38,12 @@ qt_add_executable(NonetGrid
     src/app/main.cpp
     src/app/MainWindow.cpp
     src/app/MainWindow.h
+    src/net/LanDiscovery.cpp
+    src/net/LanDiscovery.h
+    src/net/LanPeer.cpp
+    src/net/LanPeer.h
+    src/net/LanProtocol.cpp
+    src/net/LanProtocol.h
     src/audio/PianoAudioEngine.cpp
     src/audio/PianoAudioEngine.h
     src/theme/MonumentCursor.cpp
@@ -76,6 +82,8 @@ qt_add_executable(NonetGrid
     src/ui/pages/GamePage.h
     src/ui/pages/ImportPage.cpp
     src/ui/pages/ImportPage.h
+    src/ui/pages/LanPage.cpp
+    src/ui/pages/LanPage.h
     src/ui/pages/LevelSelectPage.cpp
     src/ui/pages/LevelSelectPage.h
 )
@@ -83,6 +91,7 @@ qt_add_executable(NonetGrid
 target_link_libraries(NonetGrid
     PRIVATE
         nonetgrid_core
+        Qt6::Network
         Qt6::Widgets
 )
 
@@ -100,8 +109,13 @@ include(CTest)
 if(BUILD_TESTING)
     find_package(Qt6 6.5 QUIET COMPONENTS Test)
     if(Qt6Test_FOUND)
-        add_executable(nonetgrid_tests tests/tst_nonogram.cpp)
-        target_link_libraries(nonetgrid_tests PRIVATE nonetgrid_core Qt6::Test)
+        add_executable(nonetgrid_tests
+            tests/tst_nonogram.cpp
+            src/net/LanDiscovery.cpp
+            src/net/LanPeer.cpp
+            src/net/LanProtocol.cpp
+        )
+        target_link_libraries(nonetgrid_tests PRIVATE nonetgrid_core Qt6::Test Qt6::Network)
         if(MSVC)
             target_compile_options(nonetgrid_tests PRIVATE /W4 /utf-8)
         else()

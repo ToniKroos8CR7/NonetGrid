@@ -13,6 +13,7 @@
 #include "ui/pages/DifficultyPage.h"
 #include "ui/pages/GamePage.h"
 #include "ui/pages/ImportPage.h"
+#include "ui/pages/LanPage.h"
 #include "ui/pages/LevelSelectPage.h"
 
 #include <QApplication>
@@ -141,6 +142,7 @@ MainWindow::MainWindow(QWidget *parent)
     m_gamePage = new GamePage(m_session, m_progressStore);
     m_customPage = new CustomMapPage(&m_customMaps);
     m_importPage = new ImportPage(&m_customMaps, m_progressStore);
+    m_lanPage = new LanPage;
 
     m_stack->addWidget(m_coverPage);
     m_stack->addWidget(m_difficultyPage);
@@ -148,6 +150,7 @@ MainWindow::MainWindow(QWidget *parent)
     m_stack->addWidget(m_gamePage);
     m_stack->addWidget(m_customPage);
     m_stack->addWidget(m_importPage);
+    m_stack->addWidget(m_lanPage);
     layout->addWidget(m_stack);
 
     m_whisperOverlay = new AmbientWhisperOverlay(this);
@@ -187,6 +190,34 @@ MainWindow::MainWindow(QWidget *parent)
         m_coverPage->resetDoorState();
         m_coverPage->refreshProgress();
         transitionTo(m_coverPage, MonumentTheme::coverPalette(), QPointF(0.0, 1.0));
+    });
+
+    // Cover -> LAN lobby, and the LAN race <-> game page handshake
+    connect(m_coverPage, &CoverPage::lanRequested, this, [this] {
+        m_lanPage->resetToLobby();
+        transitionTo(m_lanPage, MonumentTheme::coverPalette(), QPointF(0.0, -1.0));
+    });
+    connect(m_lanPage, &LanPage::backRequested, this, [this] {
+        m_coverPage->resetDoorState();
+        m_coverPage->refreshProgress();
+        transitionTo(m_coverPage, MonumentTheme::coverPalette(), QPointF(0.0, 1.0));
+    });
+    connect(m_lanPage, &LanPage::playRequested, this,
+            [this](const Puzzle &puzzle, const QString &opponentName, int) {
+                m_gameOrigin = GameOrigin::Lan;
+                m_gamePage->startVersusPuzzle(puzzle, opponentName);
+                transitionTo(m_gamePage, MonumentTheme::paletteFor(puzzle.difficulty),
+                             QPointF(0.0, -1.0));
+            });
+    connect(m_lanPage, &LanPage::opponentFinished, this, [this](qint64 elapsedMs) {
+        m_gamePage->setVersusOpponentFinished(elapsedMs);
+    });
+    connect(m_gamePage, &GamePage::versusFinished, this, [this](qint64 elapsedMs, int hints) {
+        m_lanPage->handleLocalFinished(elapsedMs, hints);
+    });
+    connect(m_lanPage, &LanPage::raceFinished, this, [this] {
+        const Puzzle &puzzle = m_session->puzzle();
+        transitionTo(m_lanPage, MonumentTheme::paletteFor(puzzle.difficulty), QPointF(0.0, 1.0));
     });
     connect(m_customPage, &CustomMapPage::libraryChanged, this, [this] {
         m_importPage->refresh();
@@ -237,6 +268,10 @@ MainWindow::MainWindow(QWidget *parent)
         case GameOrigin::Import:
             m_importPage->refresh();
             transitionTo(m_importPage, MonumentTheme::coverPalette(), QPointF(0.0, 1.0));
+            break;
+        case GameOrigin::Lan:
+            m_lanPage->handleGameBackRequested();
+            transitionTo(m_lanPage, MonumentTheme::coverPalette(), QPointF(0.0, 1.0));
             break;
         case GameOrigin::Library:
         default:
@@ -322,6 +357,7 @@ void MainWindow::applyAnimationSettings()
     m_levelSelectPage->setAnimationsEnabled(m_animationsEnabled);
     m_customPage->setAnimationsEnabled(m_animationsEnabled);
     m_importPage->setAnimationsEnabled(m_animationsEnabled);
+    m_lanPage->setAnimationsEnabled(m_animationsEnabled);
     if (!m_animationsEnabled)
         static_cast<PageTransitionOverlay *>(m_transitionOverlay)->stopImmediate();
 }

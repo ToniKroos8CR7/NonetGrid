@@ -2,6 +2,7 @@
 
 #include "core/model/Puzzle.h"
 
+#include <QElapsedTimer>
 #include <QWidget>
 
 class QGraphicsOpacityEffect;
@@ -28,6 +29,12 @@ public:
                       QWidget *parent = nullptr);
 
     void startPuzzle(const Puzzle &puzzle);
+
+    /// LAN race entry: never resumes a saved board, never records solo progress,
+    /// and reports millisecond precision elapsed time on completion.
+    void startVersusPuzzle(const Puzzle &puzzle, const QString &opponentName);
+    void setVersusOpponentFinished(qint64 elapsedMs);
+
     void applySettings();
     void saveProgress();
 
@@ -35,6 +42,7 @@ signals:
     void backRequested();
     void rulesRequested();
     void settingsRequested();
+    void versusFinished(qint64 elapsedMs, int hintsUsed);
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
@@ -48,6 +56,7 @@ private:
     void toggleDrawMode();
     void startNextPuzzle();
     void resetCurrentPuzzle();
+    void startPuzzleInternal(const Puzzle &puzzle, bool resumeProgress);
 
     GameSession *m_session = nullptr;
     ProgressStore *m_progressStore = nullptr;
@@ -57,6 +66,7 @@ private:
     ModeSwitchWidget *m_modeSwitch = nullptr;
     QLabel *m_titleLabel = nullptr;
     QLabel *m_timeLabel = nullptr;
+    QLabel *m_opponentLabel = nullptr;
 
     MonumentButton *m_backBtn = nullptr;
     MonumentButton *m_rulesBtn = nullptr;
@@ -83,6 +93,10 @@ private:
     QVariantAnimation *m_monumentRevealAnim = nullptr;
     int m_seconds = 0;
     bool m_animationsEnabled = true;
+
+    bool m_versus = false;
+    QString m_opponentName;
+    QElapsedTimer m_versusClock;
 };
 
 }  // namespace nonetgrid

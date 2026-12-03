@@ -18,6 +18,7 @@ class DifficultyPage;
 class GamePage;
 class GameSession;
 class ImportPage;
+class LanPage;
 class LevelSelectPage;
 class MonumentBackdrop;
 class ProgressStore;
@@ -40,7 +41,7 @@ protected:
 
 private:
     /// Where the running puzzle was launched from, so "back" returns there.
-    enum class GameOrigin { Library, Custom, Import };
+    enum class GameOrigin { Library, Custom, Import, Lan };
 
     void transitionTo(QWidget *page, const ChapterPalette &palette,
                       const QPointF &direction = QPointF(0.0, 0.0));
@@ -63,6 +64,7 @@ private:
     GamePage *m_gamePage = nullptr;
     CustomMapPage *m_customPage = nullptr;
     ImportPage *m_importPage = nullptr;
+    LanPage *m_lanPage = nullptr;
 
     GameOrigin m_gameOrigin = GameOrigin::Library;
 
