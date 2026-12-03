@@ -286,6 +286,8 @@ GamePage::GamePage(GameSession *session, ProgressStore *progressStore, QWidget *
         }
     });
     connect(m_hintButton, &MonumentButton::clicked, this, [this] {
+        if (m_versus)
+            return;
         const QPoint hinted = m_session->applyHint();
         if (hinted.x() >= 0 && hinted.y() >= 0) {
             m_hintButton->triggerWarmEcho();
@@ -373,6 +375,8 @@ void GamePage::startPuzzleInternal(const Puzzle &puzzle, bool resumeProgress)
     m_undoButton->setChapterPalette(pal);
     m_redoButton->setChapterPalette(pal);
     m_hintButton->setChapterPalette(pal);
+    // A race is a fair contest: no lantern hints, and no H shortcut either.
+    m_hintButton->setVisible(!m_versus);
     m_resetButton->setChapterPalette(pal);
 
     m_victoryCard->setChapterPalette(pal);
@@ -462,6 +466,7 @@ void GamePage::updateHud()
         return;
     m_undoButton->setEnabled(m_session->canUndo());
     m_redoButton->setEnabled(m_session->canRedo());
+    m_hintButton->setVisible(!m_versus);
     m_hintButton->setEnabled(!m_session->isSolved());
 
     if (!m_session->isSolved()) {
@@ -605,6 +610,10 @@ void GamePage::keyPressEvent(QKeyEvent *event)
         return;
     }
     if (event->key() == Qt::Key_H) {
+        if (m_versus) {
+            event->accept();
+            return;
+        }
         const QPoint hinted = m_session->applyHint();
         if (hinted.x() >= 0 && hinted.y() >= 0) {
             m_hintButton->triggerWarmEcho();
