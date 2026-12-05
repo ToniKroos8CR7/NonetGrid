@@ -33,6 +33,9 @@ else()
     target_compile_options(nonetgrid_core PRIVATE -Wall -Wextra)
 endif()
 
+add_executable(nonetgrid_puzzles tools/export_puzzles.cpp)
+target_link_libraries(nonetgrid_puzzles PRIVATE nonetgrid_core)
+
 qt_add_executable(NonetGrid
     WIN32 MACOSX_BUNDLE
     src/app/main.cpp
@@ -44,6 +47,12 @@ qt_add_executable(NonetGrid
     src/net/LanPeer.h
     src/net/LanProtocol.cpp
     src/net/LanProtocol.h
+    src/net/OnlineApi.cpp
+    src/net/OnlineApi.h
+    src/net/OnlinePeer.cpp
+    src/net/OnlinePeer.h
+    src/net/ProfileStore.cpp
+    src/net/ProfileStore.h
     src/audio/PianoAudioEngine.cpp
     src/audio/PianoAudioEngine.h
     src/theme/MonumentCursor.cpp
@@ -86,6 +95,8 @@ qt_add_executable(NonetGrid
     src/ui/pages/LanPage.h
     src/ui/pages/LevelSelectPage.cpp
     src/ui/pages/LevelSelectPage.h
+    src/ui/pages/OnlinePage.cpp
+    src/ui/pages/OnlinePage.h
 )
 
 target_link_libraries(NonetGrid

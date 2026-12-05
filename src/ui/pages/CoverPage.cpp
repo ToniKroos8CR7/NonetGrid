@@ -468,9 +468,17 @@ CoverPage::CoverPage(ProgressStore *progressStore, QWidget *parent)
     m_lanBtn->setFixedSize(104, 38);
     m_lanBtn->setToolTip(QStringLiteral("和同一局域网的朋友比谁先解完"));
 
+    m_onlineBtn = new MonumentButton(QStringLiteral("在线对战"),
+                                     MonumentButton::Variant::StoneVellum);
+    m_onlineBtn->setChapterPalette(pal);
+    m_onlineBtn->setFontSize(12);
+    m_onlineBtn->setFixedSize(104, 38);
+    m_onlineBtn->setToolTip(QStringLiteral("和线上好友填房号比谁先解完"));
+
     minorRow->addWidget(m_customBtn);
     minorRow->addWidget(m_importBtn);
     minorRow->addWidget(m_lanBtn);
+    minorRow->addWidget(m_onlineBtn);
     minorRow->addStretch();
 
     root->addSpacing(2);
@@ -487,6 +495,7 @@ CoverPage::CoverPage(ProgressStore *progressStore, QWidget *parent)
     connect(m_customBtn, &MonumentButton::clicked, this, &CoverPage::customMapRequested);
     connect(m_importBtn, &MonumentButton::clicked, this, &CoverPage::importRequested);
     connect(m_lanBtn, &MonumentButton::clicked, this, &CoverPage::lanRequested);
+    connect(m_onlineBtn, &MonumentButton::clicked, this, &CoverPage::onlineRequested);
 
     if (m_progressStore) {
         connect(m_progressStore, &ProgressStore::progressChanged,
@@ -516,6 +525,7 @@ void CoverPage::setAnimationsEnabled(bool enabled)
     m_customBtn->setAnimationsEnabled(enabled);
     m_importBtn->setAnimationsEnabled(enabled);
     m_lanBtn->setAnimationsEnabled(enabled);
+    m_onlineBtn->setAnimationsEnabled(enabled);
     m_rulesBtn->setAnimationsEnabled(enabled);
     m_settingsBtn->setAnimationsEnabled(enabled);
 }

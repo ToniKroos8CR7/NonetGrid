@@ -15,6 +15,7 @@
 #include "ui/pages/ImportPage.h"
 #include "ui/pages/LanPage.h"
 #include "ui/pages/LevelSelectPage.h"
+#include "ui/pages/OnlinePage.h"
 
 #include <QApplication>
 #include <QHoverEvent>
@@ -143,6 +144,7 @@ MainWindow::MainWindow(QWidget *parent)
     m_customPage = new CustomMapPage(&m_customMaps);
     m_importPage = new ImportPage(&m_customMaps, m_progressStore);
     m_lanPage = new LanPage;
+    m_onlinePage = new OnlinePage;
 
     m_stack->addWidget(m_coverPage);
     m_stack->addWidget(m_difficultyPage);
@@ -151,6 +153,7 @@ MainWindow::MainWindow(QWidget *parent)
     m_stack->addWidget(m_customPage);
     m_stack->addWidget(m_importPage);
     m_stack->addWidget(m_lanPage);
+    m_stack->addWidget(m_onlinePage);
     layout->addWidget(m_stack);
 
     m_whisperOverlay = new AmbientWhisperOverlay(this);
@@ -213,12 +216,41 @@ MainWindow::MainWindow(QWidget *parent)
         m_gamePage->setVersusOpponentFinished(elapsedMs);
     });
     connect(m_gamePage, &GamePage::versusFinished, this, [this](qint64 elapsedMs, int hints) {
-        m_lanPage->handleLocalFinished(elapsedMs, hints);
+        if (m_gameOrigin == GameOrigin::Online)
+            m_onlinePage->handleLocalFinished(elapsedMs, hints);
+        else
+            m_lanPage->handleLocalFinished(elapsedMs, hints);
     });
     connect(m_lanPage, &LanPage::raceFinished, this, [this] {
         const Puzzle &puzzle = m_session->puzzle();
         transitionTo(m_lanPage, MonumentTheme::paletteFor(puzzle.difficulty), QPointF(0.0, 1.0));
     });
+    // Cover -> Online lobby, and the online race <-> game page handshake
+    connect(m_coverPage, &CoverPage::onlineRequested, this, [this] {
+        m_onlinePage->resetToLobby();
+        transitionTo(m_onlinePage, MonumentTheme::coverPalette(), QPointF(0.0, -1.0));
+    });
+    connect(m_onlinePage, &OnlinePage::backRequested, this, [this] {
+        m_coverPage->resetDoorState();
+        m_coverPage->refreshProgress();
+        transitionTo(m_coverPage, MonumentTheme::coverPalette(), QPointF(0.0, 1.0));
+    });
+    connect(m_onlinePage, &OnlinePage::playRequested, this,
+            [this](const Puzzle &puzzle, const QString &opponentName, int) {
+                m_gameOrigin = GameOrigin::Online;
+                m_gamePage->startVersusPuzzle(puzzle, opponentName);
+                transitionTo(m_gamePage, MonumentTheme::paletteFor(puzzle.difficulty),
+                             QPointF(0.0, -1.0));
+            });
+    connect(m_onlinePage, &OnlinePage::opponentFinished, this, [this](qint64 elapsedMs) {
+        m_gamePage->setVersusOpponentFinished(elapsedMs);
+    });
+    connect(m_onlinePage, &OnlinePage::raceFinished, this, [this] {
+        const Puzzle &puzzle = m_session->puzzle();
+        transitionTo(m_onlinePage, MonumentTheme::paletteFor(puzzle.difficulty),
+                     QPointF(0.0, 1.0));
+    });
+
     connect(m_customPage, &CustomMapPage::libraryChanged, this, [this] {
         m_importPage->refresh();
     });
@@ -268,6 +300,10 @@ MainWindow::MainWindow(QWidget *parent)
         case GameOrigin::Import:
             m_importPage->refresh();
             transitionTo(m_importPage, MonumentTheme::coverPalette(), QPointF(0.0, 1.0));
+            break;
+        case GameOrigin::Online:
+            m_onlinePage->handleGameBackRequested();
+            transitionTo(m_onlinePage, MonumentTheme::coverPalette(), QPointF(0.0, 1.0));
             break;
         case GameOrigin::Lan:
             m_lanPage->handleGameBackRequested();
@@ -358,6 +394,7 @@ void MainWindow::applyAnimationSettings()
     m_customPage->setAnimationsEnabled(m_animationsEnabled);
     m_importPage->setAnimationsEnabled(m_animationsEnabled);
     m_lanPage->setAnimationsEnabled(m_animationsEnabled);
+    m_onlinePage->setAnimationsEnabled(m_animationsEnabled);
     if (!m_animationsEnabled)
         static_cast<PageTransitionOverlay *>(m_transitionOverlay)->stopImmediate();
 }
