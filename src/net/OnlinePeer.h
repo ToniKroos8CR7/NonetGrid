@@ -44,7 +44,7 @@ public:
     explicit OnlinePeer(ProfileStore *profile, QObject *parent = nullptr);
     ~OnlinePeer() override;
 
-    void connectToServer();
+    void connectToServer(const QString &address = QString());
     void disconnectFromServer();
 
     void requestRooms();
@@ -63,6 +63,10 @@ public:
     Difficulty difficulty() const { return m_difficulty; }
     const Puzzle &puzzle() const { return m_puzzle; }
     bool readySent() const { return m_readySent; }
+    bool isOpponentReady() const { return m_opponentReady; }
+
+    /// "host:port" / "tcp://host:port" / "host" (default port 11451).
+    static bool parseServerAddress(const QString &address, QString *host, quint16 *port);
 
 signals:
     void connected();
@@ -72,6 +76,7 @@ signals:
     void roomJoined(const QString &hostName);
     void opponentJoined(const QString &name);
     void readyChanged();
+    void opponentReady();
     void raceStarting(const Puzzle &puzzle, int countdownMs);
     void opponentFinished(qint64 elapsedMs);
     void raceResult(const QString &winner, qint64 hostMs, qint64 guestMs, const QString &you);
@@ -85,8 +90,6 @@ private:
     void handleLineBuffer();
     void setState(State state);
     void resetRoom();
-    static bool parseServerAddress(const QString &address, QString *host, quint16 *port);
-
     QTcpSocket *m_socket = nullptr;
     QTimer *m_pingTimer = nullptr;
     ProfileStore *m_profile = nullptr;
@@ -98,6 +101,7 @@ private:
     Difficulty m_difficulty = Difficulty::Easy;
     Puzzle m_puzzle;
     bool m_readySent = false;
+    bool m_opponentReady = false;
 };
 
 }  // namespace nonetgrid

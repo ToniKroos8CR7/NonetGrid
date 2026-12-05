@@ -7,12 +7,18 @@
 #include "core/storage/ProgressStore.h"
 #include "net/LanPeer.h"
 #include "net/LanProtocol.h"
+#include "net/OnlinePeer.h"
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QSet>
+#include <QElapsedTimer>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -39,6 +45,8 @@ private slots:
     void testLanProtocolRoundTrip();
     void testLanProtocolRejectsGarbage();
     void testLanPeerHandshakeAndFinish();
+    void testOnlineServerAddressParsing();
+    void testOnlinePeerSession();
 };
 
 void NonogramTests::testClueComputation()
@@ -539,6 +547,138 @@ void NonogramTests::testLanPeerHandshakeAndFinish()
     QSignalSpy guestLeft(&guest, &LanPeer::opponentLeft);
     host.leave();
     QTRY_COMPARE_WITH_TIMEOUT(guestLeft.count(), 1, 5000);
+}
+
+void NonogramTests::testOnlineServerAddressParsing()
+{
+    QString host;
+    quint16 port = 0;
+
+    QVERIFY(OnlinePeer::parseServerAddress(QStringLiteral("boardbuddy.cn:11451"), &host, &port));
+    QCOMPARE(host, QStringLiteral("boardbuddy.cn"));
+    QCOMPARE(port, quint16(11451));
+
+    QVERIFY(OnlinePeer::parseServerAddress(QStringLiteral("tcp://127.0.0.1:1234"), &host, &port));
+    QCOMPARE(host, QStringLiteral("127.0.0.1"));
+    QCOMPARE(port, quint16(1234));
+
+    QVERIFY(OnlinePeer::parseServerAddress(QStringLiteral("example.com"), &host, &port));
+    QCOMPARE(host, QStringLiteral("example.com"));
+    QCOMPARE(port, quint16(11451));
+
+    QVERIFY(!OnlinePeer::parseServerAddress(QString(), &host, &port));
+    QVERIFY(!OnlinePeer::parseServerAddress(QStringLiteral("host:99999"), &host, &port));
+    QVERIFY(!OnlinePeer::parseServerAddress(QStringLiteral("host:abc"), &host, &port));
+}
+
+void NonogramTests::testOnlinePeerSession()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    const quint16 port = server.serverPort();
+
+    // A null profile keeps the test away from QSettings; the explicit address
+    // overload of connectToServer() is what the test drives.
+    OnlinePeer peer(nullptr);
+    QSignalSpy identified(&peer, &OnlinePeer::identified);
+    QSignalSpy roomCreated(&peer, &OnlinePeer::roomCreated);
+    QSignalSpy ready(&peer, &OnlinePeer::opponentReady);
+    QSignalSpy startSpy(&peer, &OnlinePeer::raceStarting);
+    QSignalSpy resultSpy(&peer, &OnlinePeer::raceResult);
+
+    peer.connectToServer(QStringLiteral("127.0.0.1:%1").arg(port));
+
+    QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 5000);
+    QTcpSocket *socket = server.nextPendingConnection();
+    QVERIFY(socket);
+
+    auto readFrame = [&socket](int timeoutMs) {
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.elapsed() < timeoutMs) {
+            if (socket->canReadLine()) {
+                const QByteArray line = socket->readLine().trimmed();
+                if (line.isEmpty())
+                    continue;
+                const QJsonDocument document = QJsonDocument::fromJson(line);
+                if (document.isObject())
+                    return document.object();
+            }
+            // qWait() keeps the client socket's event loop alive so buffered
+            // writes (and the fake server's reads) actually make progress.
+            QTest::qWait(10);
+        }
+        return QJsonObject();
+    };
+
+    auto sendFrame = [&socket](const QJsonObject &frame) {
+        QJsonObject copy = frame;
+        copy.insert(QStringLiteral("v"), 1);
+        socket->write(QJsonDocument(copy).toJson(QJsonDocument::Compact));
+        socket->write("\n");
+        socket->flush();
+    };
+
+    const QJsonObject identify = readFrame(5000);
+    QCOMPARE(identify.value(QStringLiteral("t")).toString(), QStringLiteral("identify"));
+    QVERIFY(!identify.value(QStringLiteral("name")).toString().isEmpty());
+
+    sendFrame(QJsonObject{
+        {QStringLiteral("t"), QStringLiteral("identified")},
+        {QStringLiteral("player"), QJsonObject{{QStringLiteral("id"), 7},
+                                               {QStringLiteral("name"), QStringLiteral("测试者")}}},
+        {QStringLiteral("created"), true}});
+    QTRY_COMPARE_WITH_TIMEOUT(identified.count(), 1, 5000);
+    QCOMPARE(peer.playerName(), QStringLiteral("测试者"));
+
+    peer.createRoom(Difficulty::Easy);
+    const QJsonObject create = readFrame(5000);
+    QCOMPARE(create.value(QStringLiteral("t")).toString(), QStringLiteral("room-create"));
+    QCOMPARE(create.value(QStringLiteral("difficulty")).toString(), QStringLiteral("easy"));
+
+    sendFrame(QJsonObject{{QStringLiteral("t"), QStringLiteral("room-created")},
+                          {QStringLiteral("room"), QStringLiteral("ABCD")},
+                          {QStringLiteral("difficulty"), QStringLiteral("easy")}});
+    QTRY_COMPARE_WITH_TIMEOUT(roomCreated.count(), 1, 5000);
+    QCOMPARE(peer.roomCode(), QStringLiteral("ABCD"));
+
+    sendFrame(QJsonObject{{QStringLiteral("t"), QStringLiteral("peer-ready")}});
+    QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 5000);
+    QVERIFY(peer.isOpponentReady());
+
+    peer.setReady();
+    const QJsonObject readyFrame = readFrame(5000);
+    QCOMPARE(readyFrame.value(QStringLiteral("t")).toString(), QStringLiteral("ready"));
+
+    Puzzle puzzle;
+    puzzle.id = QStringLiteral("test_01");
+    puzzle.title = QStringLiteral("测试题");
+    puzzle.difficulty = Difficulty::Easy;
+    puzzle.size = 4;
+    puzzle.rows = {QStringLiteral("####"), QStringLiteral("#..#"),
+                   QStringLiteral("#..#"), QStringLiteral("####")};
+    puzzle.valid = true;
+    const QJsonObject puzzleObject =
+        QJsonDocument::fromJson(MapDocument::fromPuzzle(puzzle).encode()).object();
+    sendFrame(QJsonObject{{QStringLiteral("t"), QStringLiteral("start")},
+                          {QStringLiteral("puzzleId"), QStringLiteral("test_01")},
+                          {QStringLiteral("countdownMs"), 3000},
+                          {QStringLiteral("puzzle"), puzzleObject}});
+    QTRY_COMPARE_WITH_TIMEOUT(startSpy.count(), 1, 5000);
+    QVERIFY(peer.puzzle().valid);
+    QCOMPARE(peer.puzzle().size, 4);
+
+    sendFrame(QJsonObject{{QStringLiteral("t"), QStringLiteral("result")},
+                          {QStringLiteral("winner"), QStringLiteral("guest")},
+                          {QStringLiteral("hostMs"), 1200},
+                          {QStringLiteral("guestMs"), 900},
+                          {QStringLiteral("you"), QStringLiteral("guest")}});
+    QTRY_COMPARE_WITH_TIMEOUT(resultSpy.count(), 1, 5000);
+    QCOMPARE(resultSpy.first().at(0).toString(), QStringLiteral("guest"));
+    QCOMPARE(resultSpy.first().at(1).toLongLong(), 1200LL);
+    QCOMPARE(resultSpy.at(0).at(2).toLongLong(), 900LL);
+
+    socket->disconnectFromHost();
 }
 
 QTEST_MAIN(NonogramTests)

@@ -141,9 +141,9 @@ bool OnlinePeer::parseServerAddress(const QString &address, QString *host, quint
     return true;
 }
 
-void OnlinePeer::connectToServer()
+void OnlinePeer::connectToServer(const QString &address)
 {
-    if (!m_profile)
+    if (!m_profile && address.isEmpty())
         return;
     if (m_socket->state() == QAbstractSocket::ConnectedState
         || m_socket->state() == QAbstractSocket::ConnectingState) {
@@ -151,7 +151,8 @@ void OnlinePeer::connectToServer()
     }
     QString host;
     quint16 port = 11451;
-    if (!parseServerAddress(m_profile->serverUrl(), &host, &port)) {
+    const QString target = address.isEmpty() ? m_profile->serverUrl() : address;
+    if (!parseServerAddress(target, &host, &port)) {
         emit failed(QStringLiteral("服务器地址格式不对，应形如 boardbuddy.cn:11451"));
         return;
     }
@@ -181,6 +182,7 @@ void OnlinePeer::createRoom(Difficulty difficulty)
 {
     m_difficulty = difficulty;
     m_readySent = false;
+    m_opponentReady = false;
     QJsonObject payload;
     payload.insert(QStringLiteral("difficulty"), Puzzle::infoFor(difficulty).key);
     sendFrame(QStringLiteral("room-create"), payload);
@@ -189,6 +191,7 @@ void OnlinePeer::createRoom(Difficulty difficulty)
 void OnlinePeer::joinRoom(const QString &roomCode)
 {
     m_readySent = false;
+    m_opponentReady = false;
     QJsonObject payload;
     payload.insert(QStringLiteral("room"), roomCode.trimmed().toUpper());
     sendFrame(QStringLiteral("room-join"), payload);
@@ -332,9 +335,16 @@ void OnlinePeer::handleFrame(const QString &text)
         m_puzzle = puzzle;
         m_difficulty = puzzle.difficulty;
         m_readySent = false;
+        m_opponentReady = false;
         const int countdownMs = object.value(QStringLiteral("countdownMs")).toInt(3000);
         setState(State::Racing);
         emit raceStarting(m_puzzle, countdownMs);
+        return;
+    }
+
+    if (type == QLatin1String("peer-ready")) {
+        m_opponentReady = true;
+        emit opponentReady();
         return;
     }
 
@@ -378,6 +388,7 @@ void OnlinePeer::resetRoom()
     m_roomCode.clear();
     m_opponentName.clear();
     m_readySent = false;
+    m_opponentReady = false;
     m_puzzle = Puzzle();
 }
 

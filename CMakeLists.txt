@@ -125,6 +125,8 @@ if(BUILD_TESTING)
             src/net/LanDiscovery.cpp
             src/net/LanPeer.cpp
             src/net/LanProtocol.cpp
+            src/net/OnlinePeer.cpp
+            src/net/ProfileStore.cpp
         )
         target_link_libraries(nonetgrid_tests PRIVATE nonetgrid_core Qt6::Test Qt6::Network)
         if(MSVC)

@@ -27,6 +27,15 @@ QLabel *makeLabel(const QString &text, const QFont &font, const QColor &color,
     return label;
 }
 
+QString difficultyLabel(const QString &key)
+{
+    for (const DifficultyInfo &info : Puzzle::allDifficulties()) {
+        if (info.key.compare(key, Qt::CaseInsensitive) == 0)
+            return info.name;
+    }
+    return key;
+}
+
 QString formatSeconds(qint64 millis)
 {
     if (millis < 0)
@@ -135,7 +144,7 @@ OnlinePage::OnlinePage(QWidget *parent)
                 QStringList lines;
                 for (const OnlineRoomInfo &room : rooms) {
                     lines << QStringLiteral("%1 · %2 · %3")
-                                 .arg(room.room, room.host, room.difficulty);
+                                 .arg(room.room, room.host, difficultyLabel(room.difficulty));
                 }
                 m_roomListLabel->setText(lines.join(QStringLiteral("<br/>")));
             });
@@ -154,6 +163,12 @@ OnlinePage::OnlinePage(QWidget *parent)
         setStatus(QStringLiteral("%1 加入了房间").arg(name), false);
     });
     connect(m_peer, &OnlinePeer::readyChanged, this, &OnlinePage::updateRoomUi);
+    connect(m_peer, &OnlinePeer::opponentReady, this, [this] {
+        updateRoomUi();
+        setStatus(m_peer->readySent() ? QStringLiteral("双方已准备，即将开始")
+                                      : QStringLiteral("对手已准备，请点击「准备」"),
+                  false);
+    });
     connect(m_peer, &OnlinePeer::raceStarting, this, [this](const Puzzle &puzzle, int countdownMs) {
         m_pendingPuzzle = puzzle;
         m_difficulty = puzzle.difficulty;
@@ -169,12 +184,19 @@ OnlinePage::OnlinePage(QWidget *parent)
             setStatus(QStringLiteral("对手已完成，还剩你"), false);
     });
     connect(m_peer, &OnlinePeer::raceResult, this,
-            [this](const QString &, qint64, qint64, const QString &) {
-                if (m_localFinished && m_remoteFinished)
-                    finishRace();
+            [this](const QString &, qint64 hostMs, qint64 guestMs, const QString &you) {
+                if (!m_localFinished) {
+                    m_localFinished = true;
+                    m_localMs = (you == QLatin1String("host")) ? hostMs : guestMs;
+                }
+                if (!m_remoteFinished) {
+                    m_remoteFinished = true;
+                    m_remoteMs = (you == QLatin1String("host")) ? guestMs : hostMs;
+                }
+                finishRace();
             });
     connect(m_peer, &OnlinePeer::opponentLeft, this, [this] {
-        if (m_localFinished) {
+        if (m_localFinished || m_peer->state() == OnlinePeer::State::Racing) {
             finishRace(QStringLiteral("对手已离开"));
             return;
         }
@@ -600,9 +622,12 @@ void OnlinePage::updateRoomUi()
         }
     }
     if (m_roomHintLabel) {
-        m_roomHintLabel->setText(m_peer->opponentName().isEmpty()
-                                     ? QStringLiteral("把房号发给朋友，等他加入")
-                                     : QStringLiteral("双方都点「准备」后开始"));
+        if (m_peer->opponentName().isEmpty())
+            m_roomHintLabel->setText(QStringLiteral("把房号发给朋友，等他加入"));
+        else if (m_peer->isOpponentReady())
+            m_roomHintLabel->setText(QStringLiteral("对手已准备，等待开局"));
+        else
+            m_roomHintLabel->setText(QStringLiteral("双方都点「准备」后开始"));
     }
 }
 
@@ -668,6 +693,8 @@ void OnlinePage::showResult()
             title = QStringLiteral("平局");
     } else if (m_localMs >= 0) {
         title = QStringLiteral("对手已离开");
+    } else {
+        title = QStringLiteral("对局结束");
     }
 
     m_resultTitle->setText(title);
@@ -716,7 +743,7 @@ void OnlinePage::showLeaderboard(const QString &difficulty)
 {
     m_boardDifficulty = difficulty;
     if (m_boardTitle)
-        m_boardTitle->setText(QStringLiteral("%1 · 最快通关").arg(difficulty));
+        m_boardTitle->setText(QStringLiteral("%1 · 最快通关").arg(difficultyLabel(difficulty)));
     if (m_boardRows)
         m_boardRows->setText(QStringLiteral("加载中…"));
     showStage(m_boardStage);
