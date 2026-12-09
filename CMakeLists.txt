@@ -15,6 +15,8 @@ add_library(nonetgrid_core STATIC
     src/core/model/Puzzle.h
     src/core/model/PuzzleLibrary.cpp
     src/core/model/PuzzleLibrary.h
+    src/core/generator/RandomPuzzleGenerator.cpp
+    src/core/generator/RandomPuzzleGenerator.h
     src/core/solver/NonogramSolver.cpp
     src/core/solver/NonogramSolver.h
     src/core/session/GameSession.cpp

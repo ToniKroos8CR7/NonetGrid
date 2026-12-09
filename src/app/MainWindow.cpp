@@ -1,6 +1,7 @@
 #include "app/MainWindow.h"
 
 #include "audio/PianoAudioEngine.h"
+#include "core/generator/RandomPuzzleGenerator.h"
 #include "core/session/GameSession.h"
 #include "core/storage/ProgressStore.h"
 #include "theme/MonumentCursor.h"
@@ -18,6 +19,7 @@
 #include "ui/pages/OnlinePage.h"
 
 #include <QApplication>
+#include <QGuiApplication>
 #include <QHoverEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -169,7 +171,12 @@ MainWindow::MainWindow(QWidget *parent)
 
     // Cover -> Chapters (after staircase alignment & door open)
     connect(m_coverPage, &CoverPage::startRequested, this, [this] {
+        m_difficultyPage->setRandomMode(false);
         m_difficultyPage->refreshProgress();
+        transitionTo(m_difficultyPage, MonumentTheme::coverPalette(), QPointF(0.0, -1.0));
+    });
+    connect(m_coverPage, &CoverPage::randomMapRequested, this, [this] {
+        m_difficultyPage->setRandomMode(true);
         transitionTo(m_difficultyPage, MonumentTheme::coverPalette(), QPointF(0.0, -1.0));
     });
     connect(m_coverPage, &CoverPage::rulesRequested, this, &MainWindow::showRules);
@@ -274,6 +281,15 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_difficultyPage, &DifficultyPage::difficultySelected, this,
             [this](Difficulty diff, const QPointF &bridgeDir) {
                 m_lastChapterBridgeDir = bridgeDir;
+                if (m_difficultyPage->randomMode()) {
+                    QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+                    const Puzzle puzzle = RandomPuzzleGenerator::generate(diff);
+                    QGuiApplication::restoreOverrideCursor();
+                    m_gameOrigin = GameOrigin::Random;
+                    m_gamePage->startPuzzle(puzzle);
+                    transitionTo(m_gamePage, MonumentTheme::paletteFor(diff), bridgeDir);
+                    return;
+                }
                 m_levelSelectPage->setDifficulty(diff);
                 transitionTo(m_levelSelectPage, MonumentTheme::paletteFor(diff), bridgeDir);
             });
@@ -308,6 +324,10 @@ MainWindow::MainWindow(QWidget *parent)
         case GameOrigin::Lan:
             m_lanPage->handleGameBackRequested();
             transitionTo(m_lanPage, MonumentTheme::coverPalette(), QPointF(0.0, 1.0));
+            break;
+        case GameOrigin::Random:
+            transitionTo(m_difficultyPage, MonumentTheme::paletteFor(m_session->puzzle().difficulty),
+                         QPointF(0.0, 1.0));
             break;
         case GameOrigin::Library:
         default:

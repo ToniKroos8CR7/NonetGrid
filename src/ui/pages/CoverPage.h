@@ -20,6 +20,7 @@ public:
 
 signals:
     void startRequested();
+    void randomMapRequested();
     void customMapRequested();
     void importRequested();
     void lanRequested();
@@ -38,6 +39,7 @@ private:
     QWidget *m_stage = nullptr;
     QWidget *m_progressDots = nullptr;
     MonumentButton *m_startBtn = nullptr;
+    MonumentButton *m_randomBtn = nullptr;
     MonumentButton *m_customBtn = nullptr;
     MonumentButton *m_importBtn = nullptr;
     MonumentButton *m_lanBtn = nullptr;

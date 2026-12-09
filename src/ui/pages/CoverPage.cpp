@@ -442,10 +442,18 @@ CoverPage::CoverPage(ProgressStore *progressStore, QWidget *parent)
     m_startBtn->setClickSoundEnabled(false);
     root->addWidget(m_startBtn, 0, Qt::AlignCenter);
 
-    // Secondary entries: author a fresh map, or bring an external .ngmap in
+    // Secondary entries: random play, custom maps, external files and races
     auto *minorRow = new QHBoxLayout;
     minorRow->setSpacing(10);
     minorRow->addStretch();
+
+    m_randomBtn = new MonumentButton(QStringLiteral("随机关卡"),
+                                     MonumentButton::Variant::StoneVellum);
+    m_randomBtn->setMonumentIcon(MonumentIcon::Diamond);
+    m_randomBtn->setChapterPalette(pal);
+    m_randomBtn->setFontSize(12);
+    m_randomBtn->setFixedSize(104, 38);
+    m_randomBtn->setToolTip(QStringLiteral("随机生成一个具有唯一解的新关卡"));
 
     m_customBtn = new MonumentButton(QStringLiteral("自定义关卡"),
                                      MonumentButton::Variant::StoneVellum);
@@ -475,6 +483,7 @@ CoverPage::CoverPage(ProgressStore *progressStore, QWidget *parent)
     m_onlineBtn->setFixedSize(104, 38);
     m_onlineBtn->setToolTip(QStringLiteral("和线上好友填房号比谁先解完"));
 
+    minorRow->addWidget(m_randomBtn);
     minorRow->addWidget(m_customBtn);
     minorRow->addWidget(m_importBtn);
     minorRow->addWidget(m_lanBtn);
@@ -492,6 +501,7 @@ CoverPage::CoverPage(ProgressStore *progressStore, QWidget *parent)
     connect(m_startBtn, &MonumentButton::clicked, this, &CoverPage::handleStartClicked);
     connect(m_rulesBtn, &MonumentButton::clicked, this, &CoverPage::rulesRequested);
     connect(m_settingsBtn, &MonumentButton::clicked, this, &CoverPage::settingsRequested);
+    connect(m_randomBtn, &MonumentButton::clicked, this, &CoverPage::randomMapRequested);
     connect(m_customBtn, &MonumentButton::clicked, this, &CoverPage::customMapRequested);
     connect(m_importBtn, &MonumentButton::clicked, this, &CoverPage::importRequested);
     connect(m_lanBtn, &MonumentButton::clicked, this, &CoverPage::lanRequested);
@@ -522,6 +532,7 @@ void CoverPage::setAnimationsEnabled(bool enabled)
     if (auto *stage = static_cast<CoverMonumentStage *>(m_stage))
         stage->setAnimationsEnabled(enabled);
     m_startBtn->setAnimationsEnabled(enabled);
+    m_randomBtn->setAnimationsEnabled(enabled);
     m_customBtn->setAnimationsEnabled(enabled);
     m_importBtn->setAnimationsEnabled(enabled);
     m_lanBtn->setAnimationsEnabled(enabled);

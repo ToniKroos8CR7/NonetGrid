@@ -303,18 +303,18 @@ DifficultyPage::DifficultyPage(ProgressStore *progressStore, QWidget *parent)
     m_backBtn->setMonumentIcon(MonumentIcon::Back);
     m_backBtn->setChapterPalette(headerPal);
 
-    auto *title = new QLabel(QStringLiteral("章 节"));
-    title->setAlignment(Qt::AlignCenter);
-    title->setFont(MonumentTheme::uiFont(19, QFont::Medium));
-    title->setStyleSheet(QStringLiteral("color: %1; letter-spacing: 8px;")
-                             .arg(headerPal.inkPrimary.name()));
+    m_titleLabel = new QLabel(QStringLiteral("章 节"));
+    m_titleLabel->setAlignment(Qt::AlignCenter);
+    m_titleLabel->setFont(MonumentTheme::uiFont(19, QFont::Medium));
+    m_titleLabel->setStyleSheet(QStringLiteral("color: %1; letter-spacing: 8px;")
+                                    .arg(headerPal.inkPrimary.name()));
 
     auto *spacer = new QWidget;
     spacer->setFixedSize(40, 40);
 
     header->addWidget(m_backBtn);
     header->addStretch();
-    header->addWidget(title);
+    header->addWidget(m_titleLabel);
     header->addStretch();
     header->addWidget(spacer);
     root->addLayout(header);
@@ -356,6 +356,17 @@ void DifficultyPage::refreshProgress()
 {
     for (QWidget *w : m_islands)
         static_cast<FloatingIslandButton *>(w)->reloadProgress();
+}
+
+void DifficultyPage::setRandomMode(bool enabled)
+{
+    m_randomMode = enabled;
+    m_titleLabel->setText(enabled ? QStringLiteral("请选择游戏难度") : QStringLiteral("章 节"));
+}
+
+bool DifficultyPage::randomMode() const
+{
+    return m_randomMode;
 }
 
 void DifficultyPage::setAnimationsEnabled(bool enabled)

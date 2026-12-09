@@ -1,5 +1,6 @@
 #include "net/OnlinePeer.h"
 
+#include "core/generator/RandomPuzzleGenerator.h"
 #include "net/LanProtocol.h"
 #include "net/ProfileStore.h"
 
@@ -21,6 +22,18 @@ Difficulty difficultyFromKey(const QString &key)
             return info.level;
     }
     return Difficulty::Easy;
+}
+
+quint32 puzzleSeed(const Puzzle &puzzle)
+{
+    const QByteArray content = (puzzle.id + QLatin1Char('\n') +
+                                puzzle.rows.join(QLatin1Char('\n'))).toUtf8();
+    quint32 seed = 2166136261u;
+    for (const char byte : content) {
+        seed ^= static_cast<quint8>(byte);
+        seed *= 16777619u;
+    }
+    return seed;
 }
 
 QString describeError(const QString &code)
@@ -332,8 +345,8 @@ void OnlinePeer::handleFrame(const QString &text)
             emit failed(QStringLiteral("收到无法解析的关卡数据"));
             return;
         }
-        m_puzzle = puzzle;
-        m_difficulty = puzzle.difficulty;
+        m_puzzle = RandomPuzzleGenerator::generate(puzzle.difficulty, puzzleSeed(puzzle));
+        m_difficulty = m_puzzle.difficulty;
         m_readySent = false;
         m_opponentReady = false;
         const int countdownMs = object.value(QStringLiteral("countdownMs")).toInt(3000);

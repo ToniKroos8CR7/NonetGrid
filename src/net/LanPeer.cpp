@@ -1,10 +1,9 @@
 #include "net/LanPeer.h"
 
-#include "core/model/PuzzleLibrary.h"
+#include "core/generator/RandomPuzzleGenerator.h"
 #include "net/LanDiscovery.h"
 
 #include <QNetworkInterface>
-#include <QRandomGenerator>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTimer>
@@ -177,13 +176,7 @@ QStringList LanPeer::localAddresses() const
 void LanPeer::choosePuzzle(Difficulty difficulty)
 {
     m_difficulty = difficulty;
-    const QList<Puzzle> candidates = PuzzleLibrary::puzzles(difficulty);
-    if (candidates.isEmpty()) {
-        m_puzzle = Puzzle();
-        return;
-    }
-    const int index = QRandomGenerator::global()->bounded(static_cast<int>(candidates.size()));
-    m_puzzle = candidates.at(index);
+    m_puzzle = RandomPuzzleGenerator::generate(difficulty);
 }
 
 void LanPeer::setPuzzle(const Puzzle &puzzle)

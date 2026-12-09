@@ -1,4 +1,5 @@
 #include "core/model/MapDocument.h"
+#include "core/generator/RandomPuzzleGenerator.h"
 #include "core/model/Puzzle.h"
 #include "core/model/PuzzleLibrary.h"
 #include "core/session/GameSession.h"
@@ -32,6 +33,7 @@ private slots:
     void testClueComputation();
     void testSolverCounts();
     void testAllLibraryPuzzlesValidAndUnique();
+    void testRandomPuzzleGenerator();
     void testGameSessionStrokeUndoRedoAndSolve();
     void testGameSessionHintCorrectsMistake();
     void testAutomaticCrossRetractsAndPreservesManualCrosses();
@@ -98,6 +100,25 @@ void NonogramTests::testAllLibraryPuzzlesValidAndUnique()
             QVERIFY2(NonogramSolver::hasUniqueSolution(puzzle.size, puzzle.rows),
                      qPrintable(puzzle.id + QStringLiteral(" does not have a unique solution")));
         }
+    }
+}
+
+void NonogramTests::testRandomPuzzleGenerator()
+{
+    const Puzzle seededA = RandomPuzzleGenerator::generate(Difficulty::Easy, 12345);
+    const Puzzle seededB = RandomPuzzleGenerator::generate(Difficulty::Easy, 12345);
+    QCOMPARE(seededA.rows, seededB.rows);
+    QCOMPARE(seededA.id, seededB.id);
+    QVERIFY(NonogramSolver::hasUniqueSolution(seededA.size, seededA.rows));
+
+    for (const DifficultyInfo &info : Puzzle::allDifficulties()) {
+        const Puzzle generated = RandomPuzzleGenerator::generate(info.level);
+        QVERIFY(generated.valid);
+        QCOMPARE(generated.size, info.gridSize);
+        QCOMPARE(generated.rows.size(), info.gridSize);
+        QVERIFY(NonogramSolver::hasUniqueSolution(generated.size, generated.rows));
+        for (const Puzzle &builtIn : PuzzleLibrary::puzzles(info.level))
+            QVERIFY(generated.rows != builtIn.rows);
     }
 }
 
@@ -536,6 +557,8 @@ void NonogramTests::testLanPeerHandshakeAndFinish()
     QTRY_VERIFY_WITH_TIMEOUT(guest.state() == LanPeer::State::Starting, 5000);
     QCOMPARE(guest.state(), LanPeer::State::Starting);
     QVERIFY(host.puzzle().valid);
+    QCOMPARE(host.puzzle().title, QStringLiteral("随机关卡"));
+    QVERIFY(NonogramSolver::hasUniqueSolution(host.puzzle().size, host.puzzle().rows));
     QCOMPARE(guest.puzzle().id, host.puzzle().id);
     QCOMPARE(guest.puzzle().size, host.puzzle().size);
 
@@ -666,7 +689,9 @@ void NonogramTests::testOnlinePeerSession()
                           {QStringLiteral("puzzle"), puzzleObject}});
     QTRY_COMPARE_WITH_TIMEOUT(startSpy.count(), 1, 5000);
     QVERIFY(peer.puzzle().valid);
-    QCOMPARE(peer.puzzle().size, 4);
+    QCOMPARE(peer.puzzle().size, 8);
+    QCOMPARE(peer.puzzle().title, QStringLiteral("随机关卡"));
+    QVERIFY(NonogramSolver::hasUniqueSolution(peer.puzzle().size, peer.puzzle().rows));
 
     sendFrame(QJsonObject{{QStringLiteral("t"), QStringLiteral("result")},
                           {QStringLiteral("winner"), QStringLiteral("guest")},

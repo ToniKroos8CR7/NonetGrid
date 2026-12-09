@@ -42,7 +42,7 @@ protected:
 
 private:
     /// Where the running puzzle was launched from, so "back" returns there.
-    enum class GameOrigin { Library, Custom, Import, Lan, Online };
+    enum class GameOrigin { Library, Custom, Import, Lan, Online, Random };
 
     void transitionTo(QWidget *page, const ChapterPalette &palette,
                       const QPointF &direction = QPointF(0.0, 0.0));

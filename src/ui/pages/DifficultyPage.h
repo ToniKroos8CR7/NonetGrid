@@ -6,6 +6,8 @@
 #include <QVector>
 #include <QWidget>
 
+class QLabel;
+
 namespace nonetgrid {
 
 class MonumentButton;
@@ -20,6 +22,8 @@ public:
 
     void refreshProgress();
     void setAnimationsEnabled(bool enabled);
+    void setRandomMode(bool enabled);
+    bool randomMode() const;
 
 signals:
     void backRequested();
@@ -28,7 +32,9 @@ signals:
 private:
     ProgressStore *m_progressStore = nullptr;
     MonumentButton *m_backBtn = nullptr;
+    QLabel *m_titleLabel = nullptr;
     QVector<QWidget *> m_islands;
+    bool m_randomMode = false;
 };
 
 }  // namespace nonetgrid

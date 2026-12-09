@@ -288,7 +288,7 @@ QWidget *OnlinePage::buildLobbyStage()
     createLayout->addStretch(1);
     createLayout->addWidget(makeLabel(QStringLiteral("创建房间"), MonumentTheme::uiFont(15, QFont::Medium),
                                       pal.inkPrimary));
-    createLayout->addWidget(makeLabel(QStringLiteral("服务器抽题"), MonumentTheme::uiFont(10), pal.inkMuted));
+    createLayout->addWidget(makeLabel(QStringLiteral("随机生成唯一解关卡"), MonumentTheme::uiFont(10), pal.inkMuted));
     createLayout->addStretch(1);
 
     auto *joinCard = new MonumentCard;
@@ -374,7 +374,7 @@ QWidget *OnlinePage::buildCreateStage()
     v->addStretch(1);
     v->addWidget(makeLabel(QStringLiteral("选择难度"), MonumentTheme::serifDisplayFont(24),
                            pal.inkPrimary));
-    v->addWidget(makeLabel(QStringLiteral("题目由服务器随机抽取，双方同一道题"), MonumentTheme::uiFont(12),
+    v->addWidget(makeLabel(QStringLiteral("系统随机生成唯一解关卡，双方同一道题"), MonumentTheme::uiFont(12),
                            pal.inkMuted));
     v->addSpacing(12);
 

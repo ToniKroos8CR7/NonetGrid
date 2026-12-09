@@ -61,7 +61,7 @@ public:
 
     QStringList localAddresses() const;
 
-    /// Host side: choose the race puzzle (a random library puzzle by difficulty).
+    /// Host side: generate a unique random puzzle shared with the guest.
     void choosePuzzle(Difficulty difficulty);
     void setPuzzle(const Puzzle &puzzle);
 
