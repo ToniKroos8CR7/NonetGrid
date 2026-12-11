@@ -43,6 +43,11 @@ public:
     int totalLineCount() const;
     int progressPercent() const;
 
+    /// Cell-accurate progress: correctly filled target cells / all target cells.
+    int filledCorrectCount() const;
+    int filledTargetCount() const;
+    int fillProgressPercent() const;
+
     bool isSolved() const;
     bool canUndo() const;
     bool canRedo() const;

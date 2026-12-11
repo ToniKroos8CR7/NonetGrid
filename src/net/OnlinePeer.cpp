@@ -219,6 +219,18 @@ void OnlinePeer::setReady()
     emit readyChanged();
 }
 
+void OnlinePeer::reannounceReady()
+{
+    if (!m_readySent)
+        return;
+    sendFrame(QStringLiteral("ready"));
+}
+
+void OnlinePeer::surrender()
+{
+    sendFrame(QStringLiteral("surrender"));
+}
+
 void OnlinePeer::leaveRoom()
 {
     if (!m_roomCode.isEmpty())
@@ -317,7 +329,16 @@ void OnlinePeer::handleFrame(const QString &text)
 
     if (type == QLatin1String("peer-joined")) {
         m_opponentName = object.value(QStringLiteral("name")).toString();
+        // A ready pressed before the room was full must be repeated, otherwise
+        // the room can never reach "both ready".
+        if (m_readySent)
+            reannounceReady();
         emit opponentJoined(m_opponentName);
+        return;
+    }
+
+    if (type == QLatin1String("peer-surrender") || type == QLatin1String("surrender")) {
+        emit opponentSurrendered();
         return;
     }
 
@@ -362,14 +383,26 @@ void OnlinePeer::handleFrame(const QString &text)
     }
 
     if (type == QLatin1String("peer-finished")) {
+        if (m_state != State::Racing && m_state != State::Finished)
+            return;
         emit opponentFinished(static_cast<qint64>(object.value(QStringLiteral("ms")).toDouble()));
         return;
     }
 
     if (type == QLatin1String("result")) {
+        // A late result after the player already left the room must not drag
+        // them back onto the result screen.
+        if (m_state != State::Racing && m_state != State::Finished)
+            return;
         const QString winner = object.value(QStringLiteral("winner")).toString();
-        const qint64 hostMs = static_cast<qint64>(object.value(QStringLiteral("hostMs")).toDouble());
-        const qint64 guestMs = static_cast<qint64>(object.value(QStringLiteral("guestMs")).toDouble());
+        const auto millisOf = [](const QJsonValue &value) -> qint64 {
+            if (value.isNull() || !value.isDouble())
+                return -1;
+            const double ms = value.toDouble();
+            return ms > 0.0 ? static_cast<qint64>(ms) : -1;
+        };
+        const qint64 hostMs = millisOf(object.value(QStringLiteral("hostMs")));
+        const qint64 guestMs = millisOf(object.value(QStringLiteral("guestMs")));
         const QString you = object.value(QStringLiteral("you")).toString();
         setState(State::Finished);
         emit raceResult(winner, hostMs, guestMs, you);

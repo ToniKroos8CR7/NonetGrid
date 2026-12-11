@@ -10,6 +10,7 @@
 #include "ui/components/ModeSwitchWidget.h"
 #include "ui/components/MonumentButton.h"
 #include "ui/components/MonumentCard.h"
+#include "ui/components/ProgressStrip.h"
 
 #include <QFrame>
 #include <QGraphicsOpacityEffect>
@@ -95,6 +96,10 @@ GamePage::GamePage(GameSession *session, ProgressStore *progressStore, QWidget *
     m_board = new BoardWidget(m_session);
     root->addWidget(m_board, 1);
 
+    // Cell-accurate progress: correctly filled target cells / all target cells.
+    m_progressStrip = new ProgressStrip;
+    root->addWidget(m_progressStrip, 0);
+
     // Unified precision toolbar with sliding dual-mode switch & Lantern hint
     m_dockCard = new MonumentCard;
     m_dockCard->setCornerRadius(24.0);
@@ -126,6 +131,13 @@ GamePage::GamePage(GameSession *session, ProgressStore *progressStore, QWidget *
     m_resetButton->setMonumentIcon(MonumentIcon::Reset);
     m_resetButton->setToolTip(QStringLiteral("重置 (R)"));
 
+    m_surrenderBtn = new MonumentButton(QStringLiteral("投降"),
+                                        MonumentButton::Variant::ToolbarItem);
+    m_surrenderBtn->setFixedSize(48, 46);
+    m_surrenderBtn->setMonumentIcon(MonumentIcon::Close);
+    m_surrenderBtn->setToolTip(QStringLiteral("认输并结束本局"));
+    m_surrenderBtn->hide();
+
     dockLayout->addWidget(m_undoButton);
     dockLayout->addWidget(m_redoButton);
     dockLayout->addWidget(hairlineSep());
@@ -133,6 +145,7 @@ GamePage::GamePage(GameSession *session, ProgressStore *progressStore, QWidget *
     dockLayout->addWidget(hairlineSep());
     dockLayout->addWidget(m_hintButton);
     dockLayout->addWidget(m_resetButton);
+    dockLayout->addWidget(m_surrenderBtn);
     root->addWidget(m_dockCard, 0, Qt::AlignCenter);
 
     // Victory Monument Overlay ("图案成为纪念碑")
@@ -198,6 +211,53 @@ GamePage::GamePage(GameSession *session, ProgressStore *progressStore, QWidget *
     overlayLayout->addStretch();
     m_victoryOverlay->hide();
 
+    // Mid-race confirmation: leaving or surrendering both cost the game.
+    m_confirmOverlay = new QWidget(this);
+    m_confirmOverlay->setStyleSheet(QStringLiteral("background: rgba(250, 247, 243, 214);"));
+    auto *confirmLayout = new QVBoxLayout(m_confirmOverlay);
+    confirmLayout->setContentsMargins(28, 28, 28, 28);
+
+    auto *confirmCard = new MonumentCard;
+    confirmCard->setCornerRadius(24.0);
+    confirmCard->setFixedWidth(336);
+    auto *confirmCardLayout = new QVBoxLayout(confirmCard);
+    confirmCardLayout->setContentsMargins(24, 22, 24, 22);
+    confirmCardLayout->setSpacing(8);
+
+    m_confirmTitle = new QLabel;
+    m_confirmTitle->setAlignment(Qt::AlignCenter);
+    m_confirmTitle->setFont(MonumentTheme::uiFont(18, QFont::Medium));
+
+    m_confirmDetail = new QLabel;
+    m_confirmDetail->setAlignment(Qt::AlignCenter);
+    m_confirmDetail->setWordWrap(true);
+    m_confirmDetail->setFont(MonumentTheme::uiFont(12));
+
+    auto *confirmRow = new QHBoxLayout;
+    confirmRow->setSpacing(10);
+    m_confirmStayBtn = new MonumentButton(QStringLiteral("继续对战"),
+                                          MonumentButton::Variant::StoneVellum);
+    m_confirmStayBtn->setFixedSize(128, 38);
+    m_confirmStayBtn->setFontSize(13);
+    m_confirmLeaveBtn = new MonumentButton(QStringLiteral("确认离开"),
+                                           MonumentButton::Variant::PrimaryMonument);
+    m_confirmLeaveBtn->setFixedSize(128, 38);
+    m_confirmLeaveBtn->setFontSize(13);
+    confirmRow->addStretch();
+    confirmRow->addWidget(m_confirmStayBtn);
+    confirmRow->addWidget(m_confirmLeaveBtn);
+    confirmRow->addStretch();
+
+    confirmCardLayout->addWidget(m_confirmTitle);
+    confirmCardLayout->addWidget(m_confirmDetail);
+    confirmCardLayout->addSpacing(4);
+    confirmCardLayout->addLayout(confirmRow);
+
+    confirmLayout->addStretch();
+    confirmLayout->addWidget(confirmCard, 0, Qt::AlignCenter);
+    confirmLayout->addStretch();
+    m_confirmOverlay->hide();
+
     // Victory choreography timers & animations (~3.2s unhurried ceremony with cube-by-cube 3D rise)
     m_victoryHoldTimer = new QTimer(this);
     m_victoryHoldTimer->setSingleShot(true);
@@ -254,11 +314,24 @@ GamePage::GamePage(GameSession *session, ProgressStore *progressStore, QWidget *
     });
 
     // Wiring
-    connect(m_backBtn, &MonumentButton::clicked, this, [this] {
-        saveProgress();
+    connect(m_backBtn, &MonumentButton::clicked, this, [this] { requestLeave(); });
+    connect(m_confirmStayBtn, &MonumentButton::clicked, this, [this] { hideConfirm(); });
+    connect(m_confirmLeaveBtn, &MonumentButton::clicked, this, [this] {
+        const bool surrender = m_confirmSurrender;
+        hideConfirm();
+        if (surrender) {
+            emit versusSurrendered();
+            return;
+        }
         stopVictoryChoreography();
         m_timer->stop();
         emit backRequested();
+    });
+    connect(m_surrenderBtn, &MonumentButton::clicked, this, [this] {
+        if (!m_versus || m_session->isSolved())
+            return;
+        PianoAudioEngine::instance().playUiClick();
+        showConfirm(true);
     });
     connect(m_chooseButton, &MonumentButton::clicked, this, [this] {
         saveProgress();
@@ -378,6 +451,17 @@ void GamePage::startPuzzleInternal(const Puzzle &puzzle, bool resumeProgress)
     // A race is a fair contest: no lantern hints, and no H shortcut either.
     m_hintButton->setVisible(!m_versus);
     m_resetButton->setChapterPalette(pal);
+    m_surrenderBtn->setChapterPalette(pal);
+    m_surrenderBtn->setVisible(m_versus);
+    m_progressStrip->setChapterPalette(pal);
+    m_progressStrip->setProgress(0, qMax(1, m_session->filledTargetCount()));
+    hideConfirm();
+    m_confirmTitle->setStyleSheet(QStringLiteral("background: transparent; color: %1;")
+                                      .arg(pal.inkPrimary.name()));
+    m_confirmDetail->setStyleSheet(QStringLiteral("background: transparent; color: %1;")
+                                       .arg(pal.inkMuted.name()));
+    m_confirmStayBtn->setChapterPalette(pal);
+    m_confirmLeaveBtn->setChapterPalette(pal);
 
     m_victoryCard->setChapterPalette(pal);
     m_victoryTitle->setStyleSheet(QStringLiteral("background: transparent; color: %1; letter-spacing: 3px;")
@@ -438,6 +522,41 @@ void GamePage::resetCurrentPuzzle()
         m_timer->start();
 }
 
+void GamePage::requestLeave()
+{
+    if (m_versus && !m_session->isSolved()) {
+        showConfirm(false);
+        return;
+    }
+    saveProgress();
+    stopVictoryChoreography();
+    m_timer->stop();
+    emit backRequested();
+}
+
+void GamePage::showConfirm(bool surrender)
+{
+    if (!m_confirmOverlay)
+        return;
+    m_confirmSurrender = surrender;
+    m_confirmTitle->setText(surrender ? QStringLiteral("确定投降？")
+                                      : QStringLiteral("离开对战？"));
+    m_confirmDetail->setText(surrender ? QStringLiteral("本局判负，对手直接获胜")
+                                       : QStringLiteral("离开后本局判负，进度不会保存"));
+    m_confirmLeaveBtn->setText(surrender ? QStringLiteral("确认投降")
+                                         : QStringLiteral("确认离开"));
+    m_confirmOverlay->setGeometry(rect());
+    m_confirmOverlay->raise();
+    m_confirmOverlay->show();
+}
+
+void GamePage::hideConfirm()
+{
+    if (m_confirmOverlay)
+        m_confirmOverlay->hide();
+    m_confirmSurrender = false;
+}
+
 void GamePage::applySettings()
 {
     if (!m_progressStore || !m_session)
@@ -455,6 +574,10 @@ void GamePage::applySettings()
     m_redoButton->setAnimationsEnabled(m_animationsEnabled);
     m_hintButton->setAnimationsEnabled(m_animationsEnabled);
     m_resetButton->setAnimationsEnabled(m_animationsEnabled);
+    m_surrenderBtn->setAnimationsEnabled(m_animationsEnabled);
+    m_progressStrip->setAnimationsEnabled(m_animationsEnabled);
+    m_confirmStayBtn->setAnimationsEnabled(m_animationsEnabled);
+    m_confirmLeaveBtn->setAnimationsEnabled(m_animationsEnabled);
     m_nextButton->setAnimationsEnabled(m_animationsEnabled);
     m_againButton->setAnimationsEnabled(m_animationsEnabled);
     m_chooseButton->setAnimationsEnabled(m_animationsEnabled);
@@ -468,6 +591,13 @@ void GamePage::updateHud()
     m_redoButton->setEnabled(m_session->canRedo());
     m_hintButton->setVisible(!m_versus);
     m_hintButton->setEnabled(!m_session->isSolved());
+    m_surrenderBtn->setVisible(m_versus);
+    m_surrenderBtn->setEnabled(m_versus && !m_session->isSolved());
+    m_progressStrip->setProgress(m_session->filledCorrectCount(),
+                                 m_session->filledTargetCount());
+
+    if (m_versus && m_session->isSolved())
+        hideConfirm();
 
     if (!m_session->isSolved()) {
         stopVictoryChoreography();
@@ -513,6 +643,16 @@ void GamePage::handleSolved()
         const qint64 elapsed = m_versusClock.isValid()
                                    ? m_versusClock.elapsed()
                                    : static_cast<qint64>(m_seconds) * 1000;
+
+        // Races on built-in levels feed the same best-time records as solo play;
+        // generated random boards simply keep their own ids.
+        if (m_progressStore && PuzzleLibrary::byId(puzzle.id).valid) {
+            const int seconds = qMax(1, static_cast<int>(elapsed / 1000));
+            m_progressStore->recordCompletion(puzzle.id, seconds, m_session->hintsUsed());
+        }
+        m_progressStrip->setProgress(m_session->filledTargetCount(),
+                                     m_session->filledTargetCount());
+        m_surrenderBtn->setVisible(false);
 
         m_victoryPreview->setPuzzle(puzzle);
         m_victoryPreview->setRevealed(true);
@@ -583,6 +723,8 @@ void GamePage::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
     m_victoryOverlay->setGeometry(rect());
+    if (m_confirmOverlay)
+        m_confirmOverlay->setGeometry(rect());
 }
 
 void GamePage::keyPressEvent(QKeyEvent *event)

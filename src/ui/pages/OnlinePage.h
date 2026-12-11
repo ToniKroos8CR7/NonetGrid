@@ -13,6 +13,7 @@ class QLabel;
 class QLineEdit;
 class QStackedLayout;
 class QTimer;
+class QVBoxLayout;
 
 namespace nonetgrid {
 
@@ -37,6 +38,8 @@ public:
     void handleLocalFinished(qint64 elapsedMs, int hintsUsed);
     /// Called when the player leaves the board mid-race.
     void handleGameBackRequested();
+    /// Called when the player confirms surrender in the board.
+    void handleLocalSurrender();
 
 signals:
     void backRequested();
@@ -59,6 +62,8 @@ private:
     void showStage(QWidget *stage);
     void startConnection();
     void refreshRooms();
+    void joinCode(const QString &code);
+    void rebuildRoomList(const QVector<OnlineRoomInfo> &rooms);
     void updateRoomUi();
     void beginCountdown(int countdownMs);
     void stopCountdown();
@@ -88,6 +93,8 @@ private:
     // lobby
     QLineEdit *m_nameEdit = nullptr;
     QLabel *m_roomListLabel = nullptr;
+    QWidget *m_roomListContent = nullptr;
+    QVBoxLayout *m_roomListLayout = nullptr;
 
     // join
     QLineEdit *m_codeEdit = nullptr;
@@ -121,6 +128,7 @@ private:
     qint64 m_remoteMs = -1;
     bool m_resultShown = false;
     QString m_resultNoteText;
+    QString m_resultTitleOverride;
 };
 
 }  // namespace nonetgrid

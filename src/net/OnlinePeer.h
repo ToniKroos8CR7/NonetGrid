@@ -51,6 +51,11 @@ public:
     void createRoom(Difficulty difficulty);
     void joinRoom(const QString &roomCode);
     void setReady();
+    /// Re-send the ready flag after the opponent joined (some servers drop a
+    /// ready that arrived while the room was still empty).
+    void reannounceReady();
+    /// Best-effort surrender: tells the server, then the caller leaves the room.
+    void surrender();
     void leaveRoom();
     void reportFinished(qint64 elapsedMs, int hintsUsed);
     void rename(const QString &name);
@@ -81,6 +86,7 @@ signals:
     void opponentFinished(qint64 elapsedMs);
     void raceResult(const QString &winner, qint64 hostMs, qint64 guestMs, const QString &you);
     void opponentLeft();
+    void opponentSurrendered();
     void failed(const QString &message);
     void stateChanged();
 

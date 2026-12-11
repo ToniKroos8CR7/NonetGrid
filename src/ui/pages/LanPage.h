@@ -37,6 +37,8 @@ public:
     void handleLocalFinished(qint64 elapsedMs, int hintsUsed);
     /// Called when the player leaves the board mid-race.
     void handleGameBackRequested();
+    /// Called when the player confirms surrender in the board.
+    void handleLocalSurrender();
 
 signals:
     void backRequested();
@@ -122,6 +124,7 @@ private:
     qint64 m_localMs = -1;
     qint64 m_remoteMs = -1;
     bool m_opponentGone = false;
+    bool m_resultShown = false;
     QString m_note;
 
     bool m_animationsEnabled = true;

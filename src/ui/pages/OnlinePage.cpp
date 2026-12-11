@@ -5,11 +5,14 @@
 #include "ui/components/MonumentButton.h"
 #include "ui/components/MonumentCard.h"
 
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLayoutItem>
 #include <QLineEdit>
 #include <QRegularExpression>
 #include <QRegularExpressionValidator>
+#include <QScrollArea>
 #include <QStackedLayout>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -134,26 +137,15 @@ OnlinePage::OnlinePage(QWidget *parent)
         refreshRooms();
     });
     connect(m_peer, &OnlinePeer::roomsListed, this,
-            [this](const QVector<OnlineRoomInfo> &rooms) {
-                if (!m_roomListLabel)
-                    return;
-                if (rooms.isEmpty()) {
-                    m_roomListLabel->setText(QStringLiteral("暂无公开房间，去创建一个吧"));
-                    return;
-                }
-                QStringList lines;
-                for (const OnlineRoomInfo &room : rooms) {
-                    lines << QStringLiteral("%1 · %2 · %3")
-                                 .arg(room.room, room.host, difficultyLabel(room.difficulty));
-                }
-                m_roomListLabel->setText(lines.join(QStringLiteral("<br/>")));
-            });
+            [this](const QVector<OnlineRoomInfo> &rooms) { rebuildRoomList(rooms); });
     connect(m_peer, &OnlinePeer::roomCreated, this, [this](const QString &code) {
         updateRoomUi();
         showStage(m_roomStage);
         setStatus(QStringLiteral("房间已创建：%1，等对手加入后双方准备").arg(code), false);
     });
     connect(m_peer, &OnlinePeer::roomJoined, this, [this](const QString &hostName) {
+        if (m_codeEdit)
+            m_codeEdit->clear();
         updateRoomUi();
         showStage(m_roomStage);
         setStatus(QStringLiteral("已加入 %1 的房间").arg(hostName), false);
@@ -184,7 +176,7 @@ OnlinePage::OnlinePage(QWidget *parent)
             setStatus(QStringLiteral("对手已完成，还剩你"), false);
     });
     connect(m_peer, &OnlinePeer::raceResult, this,
-            [this](const QString &, qint64 hostMs, qint64 guestMs, const QString &you) {
+            [this](const QString &winner, qint64 hostMs, qint64 guestMs, const QString &you) {
                 if (!m_localFinished) {
                     m_localFinished = true;
                     m_localMs = (you == QLatin1String("host")) ? hostMs : guestMs;
@@ -193,8 +185,28 @@ OnlinePage::OnlinePage(QWidget *parent)
                     m_remoteFinished = true;
                     m_remoteMs = (you == QLatin1String("host")) ? guestMs : hostMs;
                 }
-                finishRace();
+                if (winner == QLatin1String("draw")) {
+                    m_resultTitleOverride = QStringLiteral("平局");
+                } else if (!winner.isEmpty() && winner != QLatin1String("abandoned")) {
+                    m_resultTitleOverride = (winner == you) ? QStringLiteral("胜利")
+                                                            : QStringLiteral("惜败");
+                }
+                QString note;
+                if (m_localMs < 0)
+                    note = QStringLiteral("你未完成本局，判负");
+                else if (m_remoteMs < 0)
+                    note = QStringLiteral("对手未完成本局");
+                finishRace(note);
             });
+    connect(m_peer, &OnlinePeer::opponentSurrendered, this, [this] {
+        if (m_resultShown)
+            return;
+        m_remoteFinished = true;
+        m_remoteMs = -1;
+        m_resultNoteText = QStringLiteral("对手投降");
+        m_resultTitleOverride = QStringLiteral("胜利");
+        finishRace(QStringLiteral("对手投降"));
+    });
     connect(m_peer, &OnlinePeer::opponentLeft, this, [this] {
         if (m_localFinished || m_peer->state() == OnlinePeer::State::Racing) {
             finishRace(QStringLiteral("对手已离开"));
@@ -333,11 +345,30 @@ QWidget *OnlinePage::buildLobbyStage()
     v->addLayout(listHeader);
 
     m_roomListLabel = makeLabel(QStringLiteral("点「刷新」看看有没有人在等"), MonumentTheme::uiFont(12),
-                                pal.inkPrimary);
+                                pal.inkPrimary, Qt::AlignLeft | Qt::AlignVCenter);
     m_roomListLabel->setWordWrap(true);
-    m_roomListLabel->setMinimumHeight(44);
+    m_roomListLabel->setMinimumHeight(20);
     v->addWidget(m_roomListLabel);
-    v->addStretch(2);
+
+    auto *scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->viewport()->setAutoFillBackground(false);
+    scroll->setStyleSheet(QStringLiteral(
+        "QScrollArea { background: transparent; border: none; }"
+        "QScrollBar:vertical { background: transparent; width: 8px; }"
+        "QScrollBar::handle:vertical { background: rgba(130,122,168,0.35); border-radius: 4px; min-height: 24px; }"
+        "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
+        "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }"));
+
+    m_roomListContent = new QWidget;
+    m_roomListContent->setAttribute(Qt::WA_TranslucentBackground, true);
+    m_roomListLayout = new QVBoxLayout(m_roomListContent);
+    m_roomListLayout->setContentsMargins(2, 2, 8, 2);
+    m_roomListLayout->setSpacing(8);
+    scroll->setWidget(m_roomListContent);
+    v->addWidget(scroll, 1);
 
     connect(renameBtn, &MonumentButton::clicked, this, [this] {
         const QString name = m_nameEdit->text().trimmed();
@@ -482,6 +513,10 @@ QWidget *OnlinePage::buildRoomStage()
             setStatus(QStringLiteral("尚未连接服务器"), true);
             return;
         }
+        if (m_peer->opponentName().isEmpty()) {
+            setStatus(QStringLiteral("等对手进来再准备，否则房间开不了局"), true);
+            return;
+        }
         m_peer->setReady();
         updateRoomUi();
         setStatus(QStringLiteral("已准备，等待对手"), false);
@@ -601,6 +636,74 @@ void OnlinePage::refreshRooms()
     m_peer->requestRooms();
 }
 
+void OnlinePage::joinCode(const QString &code)
+{
+    const QString trimmed = code.trimmed().toUpper();
+    if (trimmed.isEmpty())
+        return;
+    if (!m_peer->isConnected()) {
+        setStatus(QStringLiteral("尚未连接服务器"), true);
+        return;
+    }
+    setStatus(QStringLiteral("正在加入 %1…").arg(trimmed), false);
+    m_peer->joinRoom(trimmed);
+}
+
+void OnlinePage::rebuildRoomList(const QVector<OnlineRoomInfo> &rooms)
+{
+    if (!m_roomListLayout)
+        return;
+
+    while (QLayoutItem *item = m_roomListLayout->takeAt(0)) {
+        if (QWidget *widget = item->widget())
+            widget->deleteLater();
+        delete item;
+    }
+
+    if (rooms.isEmpty()) {
+        if (m_roomListLabel) {
+            m_roomListLabel->setText(QStringLiteral("暂无公开房间，去创建一个，或稍后刷新"));
+            m_roomListLabel->show();
+        }
+        m_roomListLayout->addStretch(1);
+        return;
+    }
+
+    if (m_roomListLabel) {
+        m_roomListLabel->setText(QStringLiteral("点房间即可加入（共 %1 个）").arg(rooms.size()));
+        m_roomListLabel->show();
+    }
+
+    const ChapterPalette pal = MonumentTheme::coverPalette();
+    for (const OnlineRoomInfo &room : rooms) {
+        auto *card = new MonumentCard;
+        card->setFixedHeight(58);
+        card->setCornerRadius(14.0);
+        card->setChapterPalette(pal);
+        card->setInteractive(true);
+
+        auto *row = new QHBoxLayout(card);
+        row->setContentsMargins(14, 6, 12, 6);
+        row->setSpacing(8);
+        row->addWidget(makeLabel(QStringLiteral("%1 · %2 · %3")
+                                     .arg(room.room, room.host, difficultyLabel(room.difficulty)),
+                                 MonumentTheme::uiFont(12), pal.inkPrimary,
+                                 Qt::AlignLeft | Qt::AlignVCenter),
+                       1);
+
+        auto *joinBtn = makeButton(QStringLiteral("加入"), MonumentButton::Variant::StoneVellum,
+                                   64, 30);
+        joinBtn->setFontSize(12);
+        row->addWidget(joinBtn);
+
+        const QString code = room.room;
+        connect(joinBtn, &MonumentButton::clicked, this, [this, code] { joinCode(code); });
+        connect(card, &MonumentCard::clicked, this, [this, code] { joinCode(code); });
+        m_roomListLayout->addWidget(card);
+    }
+    m_roomListLayout->addStretch(1);
+}
+
 void OnlinePage::updateRoomUi()
 {
     if (m_roomCodeLabel)
@@ -612,22 +715,28 @@ void OnlinePage::updateRoomUi()
             name.isEmpty() ? QStringLiteral("等待对手…")
                            : QStringLiteral("对手：%1").arg(name));
     }
+    const bool hasOpponent = !m_peer->opponentName().isEmpty();
     if (m_readyBtn) {
         if (m_peer->readySent()) {
             m_readyBtn->setText(QStringLiteral("已准备"));
             m_readyBtn->setEnabled(false);
-        } else {
+        } else if (hasOpponent) {
             m_readyBtn->setText(QStringLiteral("准备"));
             m_readyBtn->setEnabled(true);
+        } else {
+            // Pressing ready in an empty room used to wedge the room: the flag
+            // was already sent, so the game could never start afterwards.
+            m_readyBtn->setText(QStringLiteral("等待对手"));
+            m_readyBtn->setEnabled(false);
         }
     }
     if (m_roomHintLabel) {
-        if (m_peer->opponentName().isEmpty())
-            m_roomHintLabel->setText(QStringLiteral("把房号发给朋友，等他加入"));
+        if (!hasOpponent)
+            m_roomHintLabel->setText(QStringLiteral("把房号发给朋友，对手加入后才能准备"));
         else if (m_peer->isOpponentReady())
-            m_roomHintLabel->setText(QStringLiteral("对手已准备，等待开局"));
+            m_roomHintLabel->setText(QStringLiteral("对手已准备，等你点准备"));
         else
-            m_roomHintLabel->setText(QStringLiteral("双方都点「准备」后开始"));
+            m_roomHintLabel->setText(QStringLiteral("双方都准备后自动开局"));
     }
 }
 
@@ -667,6 +776,25 @@ void OnlinePage::handleGameBackRequested()
     leaveRoom();
 }
 
+void OnlinePage::handleLocalSurrender()
+{
+    if (m_resultShown)
+        return;
+
+    m_peer->surrender();
+    m_peer->leaveRoom();
+
+    m_resultShown = true;
+    m_localFinished = false;
+    m_remoteFinished = false;
+    m_localMs = -1;
+    m_remoteMs = -1;
+    m_resultTitleOverride = QStringLiteral("已投降");
+    m_resultNoteText = QStringLiteral("本局判负，已退出房间");
+    showResult();
+    emit raceFinished();
+}
+
 void OnlinePage::finishRace(const QString &note)
 {
     if (m_resultShown)
@@ -697,6 +825,8 @@ void OnlinePage::showResult()
         title = QStringLiteral("对局结束");
     }
 
+    if (!m_resultTitleOverride.isEmpty())
+        title = m_resultTitleOverride;
     m_resultTitle->setText(title);
     QString detail = QStringLiteral("你 %1  ·  %2 %3")
                          .arg(formatSeconds(m_localMs), m_peer->opponentName(),
@@ -723,7 +853,11 @@ void OnlinePage::leaveRoom()
     m_localMs = -1;
     m_remoteMs = -1;
     m_resultShown = false;
+    m_resultTitleOverride.clear();
+    m_resultNoteText.clear();
     m_pendingPuzzle = Puzzle();
+    if (m_codeEdit)
+        m_codeEdit->clear();
     showStage(m_lobbyStage);
     refreshRooms();
 }

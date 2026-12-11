@@ -19,6 +19,7 @@ class ModeSwitchWidget;
 class MonumentButton;
 class MonumentCard;
 class ProgressStore;
+class ProgressStrip;
 
 class GamePage : public QWidget
 {
@@ -43,6 +44,7 @@ signals:
     void rulesRequested();
     void settingsRequested();
     void versusFinished(qint64 elapsedMs, int hintsUsed);
+    void versusSurrendered();
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
@@ -57,6 +59,9 @@ private:
     void startNextPuzzle();
     void resetCurrentPuzzle();
     void startPuzzleInternal(const Puzzle &puzzle, bool resumeProgress);
+    void requestLeave();
+    void showConfirm(bool surrender);
+    void hideConfirm();
 
     GameSession *m_session = nullptr;
     ProgressStore *m_progressStore = nullptr;
@@ -75,6 +80,15 @@ private:
     MonumentButton *m_redoButton = nullptr;
     MonumentButton *m_hintButton = nullptr;
     MonumentButton *m_resetButton = nullptr;
+    MonumentButton *m_surrenderBtn = nullptr;
+    ProgressStrip *m_progressStrip = nullptr;
+
+    QWidget *m_confirmOverlay = nullptr;
+    QLabel *m_confirmTitle = nullptr;
+    QLabel *m_confirmDetail = nullptr;
+    MonumentButton *m_confirmStayBtn = nullptr;
+    MonumentButton *m_confirmLeaveBtn = nullptr;
+    bool m_confirmSurrender = false;
 
     QWidget *m_victoryOverlay = nullptr;
     QGraphicsOpacityEffect *m_victoryOpacity = nullptr;

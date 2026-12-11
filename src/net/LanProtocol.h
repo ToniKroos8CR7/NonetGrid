@@ -22,6 +22,7 @@ enum class MessageType {
     Welcome,
     Start,
     Finish,
+    Surrender,
     PeerLeft,
     Announce,
     Unknown
@@ -45,6 +46,7 @@ Message makeHello(const QString &playerName);
 Message makeWelcome(const QString &roomId, const QString &hostName, Difficulty difficulty);
 Message makeStart(const Puzzle &puzzle, int countdownMs);
 Message makeFinish(qint64 elapsedMs, int hintsUsed);
+Message makeSurrender();
 Message makePeerLeft();
 Message makeAnnounce(const QString &roomId, const QString &hostName, Difficulty difficulty,
                      quint16 tcpPort);

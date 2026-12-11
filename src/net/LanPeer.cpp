@@ -205,6 +205,14 @@ void LanPeer::reportLocalFinished(qint64 elapsedMs, int hintsUsed)
     setState(State::LocalFinished);
 }
 
+void LanPeer::surrender()
+{
+    if (!isConnected())
+        return;
+    sendMessage(makeSurrender());
+    setState(State::Finished);
+}
+
 void LanPeer::acceptConnection()
 {
     if (!m_server)
@@ -303,6 +311,10 @@ void LanPeer::handleLine(const QByteArray &line)
             setState(State::Finished);
         break;
     }
+    case MessageType::Surrender:
+        emit opponentSurrendered();
+        setState(State::Finished);
+        break;
     case MessageType::PeerLeft:
         m_opponentName.clear();
         emit opponentLeft();

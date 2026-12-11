@@ -70,6 +70,8 @@ public:
 
     /// Send this side's result to the opponent.
     void reportLocalFinished(qint64 elapsedMs, int hintsUsed);
+    /// Tell the opponent this side gives up (they win immediately).
+    void surrender();
 
 signals:
     void hosted();                              ///< server up and beaconing
@@ -77,6 +79,7 @@ signals:
     void opponentJoined(const QString &name);   ///< host: someone entered the room
     void raceStarting(const Puzzle &puzzle, int countdownMs);
     void opponentFinished(qint64 elapsedMs, int hintsUsed);
+    void opponentSurrendered();
     void opponentLeft();
     void failed(const QString &message);
     void stateChanged();

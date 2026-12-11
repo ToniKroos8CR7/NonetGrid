@@ -19,6 +19,8 @@ QString typeKey(MessageType type)
         return QStringLiteral("start");
     case MessageType::Finish:
         return QStringLiteral("finish");
+    case MessageType::Surrender:
+        return QStringLiteral("surrender");
     case MessageType::PeerLeft:
         return QStringLiteral("peer-left");
     case MessageType::Announce:
@@ -39,6 +41,8 @@ MessageType typeFromKey(const QString &key)
         return MessageType::Start;
     if (key == QLatin1String("finish"))
         return MessageType::Finish;
+    if (key == QLatin1String("surrender"))
+        return MessageType::Surrender;
     if (key == QLatin1String("peer-left"))
         return MessageType::PeerLeft;
     if (key == QLatin1String("announce"))
@@ -112,6 +116,13 @@ Message makeFinish(qint64 elapsedMs, int hintsUsed)
     message.type = MessageType::Finish;
     message.payload.insert(QStringLiteral("elapsedMs"), static_cast<double>(qMax<qint64>(0, elapsedMs)));
     message.payload.insert(QStringLiteral("hints"), qMax(0, hintsUsed));
+    return message;
+}
+
+Message makeSurrender()
+{
+    Message message;
+    message.type = MessageType::Surrender;
     return message;
 }
 

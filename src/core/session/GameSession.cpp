@@ -103,6 +103,40 @@ bool GameSession::isLineSatisfied(bool isRow, int index) const
     return runs == (isRow ? m_rowClues.at(index) : m_colClues.at(index));
 }
 
+int GameSession::filledCorrectCount() const
+{
+    int correct = 0;
+    for (int row = 0; row < m_puzzle.size; ++row) {
+        for (int col = 0; col < m_puzzle.size; ++col) {
+            if (!m_puzzle.isFilled(row, col))
+                continue;
+            if (m_cells.value(row * m_puzzle.size + col, CellState::Unknown) == CellState::Filled)
+                ++correct;
+        }
+    }
+    return correct;
+}
+
+int GameSession::filledTargetCount() const
+{
+    int total = 0;
+    for (int row = 0; row < m_puzzle.size; ++row) {
+        for (int col = 0; col < m_puzzle.size; ++col) {
+            if (m_puzzle.isFilled(row, col))
+                ++total;
+        }
+    }
+    return total;
+}
+
+int GameSession::fillProgressPercent() const
+{
+    const int total = filledTargetCount();
+    if (total <= 0)
+        return 0;
+    return qBound(0, (filledCorrectCount() * 100) / total, 100);
+}
+
 int GameSession::satisfiedLineCount() const
 {
     const int n = m_puzzle.size;

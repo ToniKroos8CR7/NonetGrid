@@ -228,6 +228,12 @@ MainWindow::MainWindow(QWidget *parent)
         else
             m_lanPage->handleLocalFinished(elapsedMs, hints);
     });
+    connect(m_gamePage, &GamePage::versusSurrendered, this, [this] {
+        if (m_gameOrigin == GameOrigin::Online)
+            m_onlinePage->handleLocalSurrender();
+        else if (m_gameOrigin == GameOrigin::Lan)
+            m_lanPage->handleLocalSurrender();
+    });
     connect(m_lanPage, &LanPage::raceFinished, this, [this] {
         const Puzzle &puzzle = m_session->puzzle();
         transitionTo(m_lanPage, MonumentTheme::paletteFor(puzzle.difficulty), QPointF(0.0, 1.0));

@@ -77,6 +77,8 @@ qt_add_executable(NonetGrid
     src/ui/components/MonumentButton.h
     src/ui/components/MonumentCard.cpp
     src/ui/components/MonumentCard.h
+    src/ui/components/ProgressStrip.cpp
+    src/ui/components/ProgressStrip.h
     src/ui/overlays/OverlayBase.cpp
     src/ui/overlays/OverlayBase.h
     src/ui/overlays/RulesOverlay.cpp

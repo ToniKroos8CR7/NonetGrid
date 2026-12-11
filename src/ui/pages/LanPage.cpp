@@ -110,6 +110,8 @@ LanPage::LanPage(QWidget *parent)
     connect(m_peer, &LanPeer::joined, this, [this] {
         m_role = Role::Guest;
         m_scan->stopListening();
+        if (m_ipEdit)
+            m_ipEdit->clear();
         showRoomStage();
         setStatus(QStringLiteral("已加入房间"), false);
     });
@@ -128,6 +130,14 @@ LanPage::LanPage(QWidget *parent)
         emit opponentFinished(elapsedMs);
         if (m_localFinished)
             finishRace();
+    });
+    connect(m_peer, &LanPeer::opponentSurrendered, this, [this] {
+        if (m_resultShown)
+            return;
+        m_remoteFinished = true;
+        m_remoteMs = -1;
+        showResult(Outcome::Win, QStringLiteral("对手投降"));
+        emit raceFinished();
     });
     connect(m_peer, &LanPeer::opponentLeft, this, [this] {
         m_opponentGone = true;
@@ -516,6 +526,8 @@ void LanPage::startHosting(Difficulty difficulty)
 
 void LanPage::enterJoinStage()
 {
+    if (m_ipEdit)
+        m_ipEdit->clear();
     QString error;
     if (!m_scan->isListening() && !m_scan->startListening(&error)) {
         setStatus(QStringLiteral("无法扫描局域网：%1").arg(error), true);
@@ -679,6 +691,7 @@ void LanPage::beginCountdown(int countdownMs)
     m_localMs = -1;
     m_remoteMs = -1;
     m_opponentGone = false;
+    m_resultShown = false;
     m_countdownValue = qMax(1, (countdownMs + 999) / 1000);
     if (m_countdownLabel)
         m_countdownLabel->setText(QString::number(m_countdownValue));
@@ -710,8 +723,21 @@ void LanPage::handleGameBackRequested()
     showStage(m_lobbyStage);
 }
 
+void LanPage::handleLocalSurrender()
+{
+    if (m_resultShown || m_localFinished)
+        return;
+    m_localFinished = true;
+    m_localMs = -1;
+    m_peer->surrender();
+    showResult(Outcome::Lose, QStringLiteral("你已投降"));
+    emit raceFinished();
+}
+
 void LanPage::finishRace()
 {
+    if (m_resultShown)
+        return;
     if (!m_localFinished && !m_remoteFinished)
         return;
 
@@ -763,8 +789,10 @@ void LanPage::showResult(Outcome outcome, const QString &note)
     }
     if (m_resultDetail) {
         m_resultDetail->setText(QStringLiteral("你　%1\n对手 %2")
-                                    .arg(formatSeconds(m_localMs >= 0 ? m_localMs : 0),
-                                         formatSeconds(m_remoteMs >= 0 ? m_remoteMs : 0)));
+                                    .arg(m_localMs >= 0 ? formatSeconds(m_localMs)
+                                                        : QStringLiteral("—"),
+                                         m_remoteMs >= 0 ? formatSeconds(m_remoteMs)
+                                                         : QStringLiteral("—")));
     }
     if (m_resultNote) {
         m_resultNote->setText(note);
@@ -772,6 +800,7 @@ void LanPage::showResult(Outcome outcome, const QString &note)
     }
     if (m_rematchBtn)
         m_rematchBtn->setVisible(m_role == Role::Host);
+    m_resultShown = true;
     showStage(m_resultStage);
 }
 
@@ -788,6 +817,7 @@ void LanPage::leaveRoom()
     m_localMs = -1;
     m_remoteMs = -1;
     m_opponentGone = false;
+    m_resultShown = false;
     m_pendingPuzzle = Puzzle();
     updateRoomUi();
 }
