@@ -58,6 +58,8 @@ public:
     void surrender();
     void leaveRoom();
     void reportFinished(qint64 elapsedMs, int hintsUsed);
+    /// Share the local fill percentage so the opponent's strip can follow it.
+    void reportProgress(int percent);
     void rename(const QString &name);
 
     State state() const { return m_state; }
@@ -84,7 +86,9 @@ signals:
     void opponentReady();
     void raceStarting(const Puzzle &puzzle, int countdownMs);
     void opponentFinished(qint64 elapsedMs);
-    void raceResult(const QString &winner, qint64 hostMs, qint64 guestMs, const QString &you);
+    void opponentProgress(int percent);
+    void raceResult(const QString &winner, qint64 hostMs, qint64 guestMs, const QString &you,
+                    const QString &reason, const QString &outcome);
     void opponentLeft();
     void opponentSurrendered();
     void failed(const QString &message);

@@ -248,6 +248,15 @@ void OnlinePeer::reportFinished(qint64 elapsedMs, int hintsUsed)
     sendFrame(QStringLiteral("finish"), payload);
 }
 
+void OnlinePeer::reportProgress(int percent)
+{
+    if (m_state != State::Racing)
+        return;
+    QJsonObject payload;
+    payload.insert(QStringLiteral("percent"), qBound(0, percent, 100));
+    sendFrame(QStringLiteral("progress"), payload);
+}
+
 void OnlinePeer::rename(const QString &name)
 {
     const QString trimmed = name.trimmed();
@@ -382,6 +391,13 @@ void OnlinePeer::handleFrame(const QString &text)
         return;
     }
 
+    if (type == QLatin1String("peer-progress")) {
+        if (m_state != State::Racing)
+            return;
+        emit opponentProgress(qBound(0, object.value(QStringLiteral("percent")).toInt(), 100));
+        return;
+    }
+
     if (type == QLatin1String("peer-finished")) {
         if (m_state != State::Racing && m_state != State::Finished)
             return;
@@ -404,8 +420,10 @@ void OnlinePeer::handleFrame(const QString &text)
         const qint64 hostMs = millisOf(object.value(QStringLiteral("hostMs")));
         const qint64 guestMs = millisOf(object.value(QStringLiteral("guestMs")));
         const QString you = object.value(QStringLiteral("you")).toString();
+        const QString reason = object.value(QStringLiteral("reason")).toString();
+        const QString outcome = object.value(QStringLiteral("outcome")).toString();
         setState(State::Finished);
-        emit raceResult(winner, hostMs, guestMs, you);
+        emit raceResult(winner, hostMs, guestMs, you, reason, outcome);
         return;
     }
 

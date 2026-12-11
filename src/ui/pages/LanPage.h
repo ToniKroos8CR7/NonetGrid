@@ -2,6 +2,7 @@
 
 #include "core/model/Puzzle.h"
 #include "net/LanPeer.h"
+#include "net/RaceFlow.h"
 
 #include <QWidget>
 
@@ -39,17 +40,19 @@ public:
     void handleGameBackRequested();
     /// Called when the player confirms surrender in the board.
     void handleLocalSurrender();
+    /// Local fill percentage while racing (relayed to the opponent).
+    void handleLocalProgress(int percent);
 
 signals:
     void backRequested();
     void playRequested(const Puzzle &puzzle, const QString &opponentName, int countdownMs);
     void opponentFinished(qint64 elapsedMs);
+    void opponentProgress(int percent);
     void raceFinished();
     void paletteHint(Difficulty difficulty);
 
 private:
     enum class Role { None, Host, Guest };
-    enum class Outcome { None, Win, Lose, Draw };
 
     QWidget *buildLobbyStage();
     QWidget *buildHostSetupStage();
@@ -67,8 +70,9 @@ private:
     void updateRoomUi();
     void beginCountdown(int countdownMs);
     void stopCountdown();
-    void finishRace();
-    void showResult(Outcome outcome, const QString &note);
+    void endIfSettled();
+    void renderResult();
+    void resetFlowForNewRoom();
     void leaveRoom();
     void setStatus(const QString &text, bool isError = false);
 
@@ -119,13 +123,8 @@ private:
     Difficulty m_difficulty = Difficulty::Medium;
     Role m_role = Role::None;
 
-    bool m_localFinished = false;
-    bool m_remoteFinished = false;
-    qint64 m_localMs = -1;
-    qint64 m_remoteMs = -1;
-    bool m_opponentGone = false;
-    bool m_resultShown = false;
-    QString m_note;
+    RaceFlow m_flow;
+    bool m_endEmitted = false;
 
     bool m_animationsEnabled = true;
 };

@@ -19,6 +19,8 @@ QString typeKey(MessageType type)
         return QStringLiteral("start");
     case MessageType::Finish:
         return QStringLiteral("finish");
+    case MessageType::Progress:
+        return QStringLiteral("progress");
     case MessageType::Surrender:
         return QStringLiteral("surrender");
     case MessageType::PeerLeft:
@@ -41,6 +43,8 @@ MessageType typeFromKey(const QString &key)
         return MessageType::Start;
     if (key == QLatin1String("finish"))
         return MessageType::Finish;
+    if (key == QLatin1String("progress"))
+        return MessageType::Progress;
     if (key == QLatin1String("surrender"))
         return MessageType::Surrender;
     if (key == QLatin1String("peer-left"))
@@ -116,6 +120,14 @@ Message makeFinish(qint64 elapsedMs, int hintsUsed)
     message.type = MessageType::Finish;
     message.payload.insert(QStringLiteral("elapsedMs"), static_cast<double>(qMax<qint64>(0, elapsedMs)));
     message.payload.insert(QStringLiteral("hints"), qMax(0, hintsUsed));
+    return message;
+}
+
+Message makeProgress(int percent)
+{
+    Message message;
+    message.type = MessageType::Progress;
+    message.payload.insert(QStringLiteral("percent"), qBound(0, percent, 100));
     return message;
 }
 
@@ -205,6 +217,11 @@ qint64 elapsedMsOf(const Message &message)
 int hintsOf(const Message &message)
 {
     return message.payload.value(QStringLiteral("hints")).toInt(0);
+}
+
+int percentOf(const Message &message)
+{
+    return qBound(0, message.payload.value(QStringLiteral("percent")).toInt(), 100);
 }
 
 quint16 tcpPortOf(const Message &message)

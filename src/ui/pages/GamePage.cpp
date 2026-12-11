@@ -409,6 +409,15 @@ void GamePage::startVersusPuzzle(const Puzzle &puzzle, const QString &opponentNa
     m_versusClock.start();
 }
 
+void GamePage::setVersusOpponentProgress(int percent)
+{
+    if (!m_versus)
+        return;
+    m_opponentProgress = qBound(0, percent, 100);
+    if (m_progressStrip)
+        m_progressStrip->setPercent(m_opponentProgress, QStringLiteral("对手"));
+}
+
 void GamePage::setVersusOpponentFinished(qint64 elapsedMs)
 {
     if (!m_versus || !m_opponentLabel)
@@ -454,6 +463,8 @@ void GamePage::startPuzzleInternal(const Puzzle &puzzle, bool resumeProgress)
     m_surrenderBtn->setChapterPalette(pal);
     m_surrenderBtn->setVisible(m_versus);
     m_progressStrip->setChapterPalette(pal);
+    m_opponentProgress = 0;
+    m_lastReportedProgress = -1;
     m_progressStrip->setProgress(0, qMax(1, m_session->filledTargetCount()));
     hideConfirm();
     m_confirmTitle->setStyleSheet(QStringLiteral("background: transparent; color: %1;")
@@ -593,8 +604,17 @@ void GamePage::updateHud()
     m_hintButton->setEnabled(!m_session->isSolved());
     m_surrenderBtn->setVisible(m_versus);
     m_surrenderBtn->setEnabled(m_versus && !m_session->isSolved());
-    m_progressStrip->setProgress(m_session->filledCorrectCount(),
-                                 m_session->filledTargetCount());
+    if (m_versus) {
+        m_progressStrip->setPercent(m_opponentProgress, QStringLiteral("对手"));
+        const int percent = m_session->fillProgressPercent();
+        if (percent != m_lastReportedProgress) {
+            m_lastReportedProgress = percent;
+            emit versusProgressChanged(percent);
+        }
+    } else {
+        m_progressStrip->setProgress(m_session->filledCorrectCount(),
+                                     m_session->filledTargetCount());
+    }
 
     if (m_versus && m_session->isSolved())
         hideConfirm();

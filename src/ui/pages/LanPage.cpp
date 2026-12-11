@@ -91,6 +91,7 @@ LanPage::LanPage(QWidget *parent)
             m_countdownTimer->stop();
             if (m_countdownLabel)
                 m_countdownLabel->setText(QStringLiteral("开始"));
+            m_flow.raceStarted();
             emit playRequested(m_pendingPuzzle, m_peer->opponentName(), 0);
             return;
         }
@@ -109,6 +110,8 @@ LanPage::LanPage(QWidget *parent)
 
     connect(m_peer, &LanPeer::joined, this, [this] {
         m_role = Role::Guest;
+        resetFlowForNewRoom();
+        m_flow.beginRoom(RaceFlow::Role::Guest);
         m_scan->stopListening();
         if (m_ipEdit)
             m_ipEdit->clear();
@@ -116,33 +119,39 @@ LanPage::LanPage(QWidget *parent)
         setStatus(QStringLiteral("已加入房间"), false);
     });
     connect(m_peer, &LanPeer::opponentJoined, this, [this](const QString &) {
+        m_flow.opponentJoined();
         updateRoomUi();
         setStatus(QStringLiteral("对手已加入，房主可以开始对战"), false);
     });
     connect(m_peer, &LanPeer::raceStarting, this, [this](const Puzzle &puzzle, int countdownMs) {
+        m_flow.countdownStarted();
         m_pendingPuzzle = puzzle;
         m_difficulty = puzzle.difficulty;
         beginCountdown(countdownMs);
     });
     connect(m_peer, &LanPeer::opponentFinished, this, [this](qint64 elapsedMs, int) {
-        m_remoteFinished = true;
-        m_remoteMs = elapsedMs;
+        m_flow.remoteFinished(elapsedMs);
         emit opponentFinished(elapsedMs);
-        if (m_localFinished)
-            finishRace();
+        // Losing on the opponent's clock: tell the peer so their waiting screen
+        // resolves, then let the flow render the single result.
+        if (m_flow.isSettled() && m_flow.reason() == RaceFlow::EndReason::OpponentFirst
+            && m_peer && m_peer->isConnected()) {
+            m_peer->surrender();
+        }
+        endIfSettled();
+    });
+
+    connect(m_peer, &LanPeer::opponentProgress, this, [this](int percent) {
+        emit opponentProgress(percent);
     });
     connect(m_peer, &LanPeer::opponentSurrendered, this, [this] {
-        if (m_resultShown)
-            return;
-        m_remoteFinished = true;
-        m_remoteMs = -1;
-        showResult(Outcome::Win, QStringLiteral("对手投降"));
-        emit raceFinished();
+        m_flow.remoteSurrender();
+        endIfSettled();
     });
     connect(m_peer, &LanPeer::opponentLeft, this, [this] {
-        m_opponentGone = true;
-        if (m_localFinished) {
-            finishRace();
+        m_flow.opponentLeft();
+        if (m_flow.isSettled()) {
+            endIfSettled();
             return;
         }
         setStatus(QStringLiteral("对手已离开房间"), true);
@@ -515,11 +524,8 @@ void LanPage::startHosting(Difficulty difficulty)
         return;
     }
     m_role = Role::Host;
-    m_localFinished = false;
-    m_remoteFinished = false;
-    m_localMs = -1;
-    m_remoteMs = -1;
-    m_opponentGone = false;
+    resetFlowForNewRoom();
+    m_flow.beginRoom(RaceFlow::Role::Host);
     showRoomStage();
     setStatus(QStringLiteral("房间已创建，等待对手加入"), false);
 }
@@ -686,12 +692,7 @@ void LanPage::updateRoomUi()
 
 void LanPage::beginCountdown(int countdownMs)
 {
-    m_localFinished = false;
-    m_remoteFinished = false;
-    m_localMs = -1;
-    m_remoteMs = -1;
-    m_opponentGone = false;
-    m_resultShown = false;
+    m_endEmitted = false;
     m_countdownValue = qMax(1, (countdownMs + 999) / 1000);
     if (m_countdownLabel)
         m_countdownLabel->setText(QString::number(m_countdownValue));
@@ -708,116 +709,94 @@ void LanPage::stopCountdown()
 
 void LanPage::handleLocalFinished(qint64 elapsedMs, int hintsUsed)
 {
-    if (m_localFinished)
+    if (m_flow.isSettled())
         return;
-    m_localFinished = true;
-    m_localMs = elapsedMs;
     m_peer->reportLocalFinished(elapsedMs, hintsUsed);
-    if (m_remoteFinished || m_opponentGone)
-        finishRace();
+    m_flow.localFinished(elapsedMs);
+    endIfSettled();
+}
+
+void LanPage::handleLocalProgress(int percent)
+{
+    if (m_peer && m_peer->isConnected())
+        m_peer->reportProgress(percent);
 }
 
 void LanPage::handleGameBackRequested()
 {
+    m_flow.reset();
+    m_endEmitted = false;
     leaveRoom();
     showStage(m_lobbyStage);
 }
 
 void LanPage::handleLocalSurrender()
 {
-    if (m_resultShown || m_localFinished)
+    if (m_flow.isSettled())
         return;
-    m_localFinished = true;
-    m_localMs = -1;
     m_peer->surrender();
-    showResult(Outcome::Lose, QStringLiteral("你已投降"));
-    emit raceFinished();
+    m_flow.localSurrender();
+    endIfSettled();
 }
 
-void LanPage::finishRace()
+void LanPage::endIfSettled()
 {
-    if (m_resultShown)
+    if (!m_flow.isSettled())
         return;
-    if (!m_localFinished && !m_remoteFinished)
+    renderResult();
+    if (m_endEmitted)
         return;
-
-    Outcome outcome = Outcome::None;
-    QString note;
-
-    if (m_remoteFinished && m_localFinished && m_localMs >= 0 && m_remoteMs >= 0) {
-        if (m_localMs < m_remoteMs)
-            outcome = Outcome::Win;
-        else if (m_localMs > m_remoteMs)
-            outcome = Outcome::Lose;
-        else
-            outcome = Outcome::Draw;
-    } else if (m_localFinished && m_opponentGone) {
-        outcome = Outcome::Win;
-        note = QStringLiteral("对手已离开房间");
-    } else if (m_remoteFinished && !m_localFinished) {
-        // Opponent solved first; the local player may still finish, but the race
-        // is already decided. Wait for the local finish to show the summary.
-        return;
-    }
-
-    if (outcome == Outcome::None)
-        return;
-
-    showResult(outcome, note);
+    m_endEmitted = true;
     emit raceFinished();
 }
 
-void LanPage::showResult(Outcome outcome, const QString &note)
+void LanPage::renderResult()
 {
     const ChapterPalette pal = MonumentTheme::coverPalette();
-    QString title;
     QColor color = pal.inkPrimary;
-    if (outcome == Outcome::Win) {
-        title = QStringLiteral("胜利");
+    if (m_flow.outcome() == RaceFlow::Outcome::Win)
         color = pal.warmGold.darker(108);
-    } else if (outcome == Outcome::Lose) {
-        title = QStringLiteral("惜败");
+    else if (m_flow.outcome() == RaceFlow::Outcome::Lose)
         color = pal.inkMuted;
-    } else {
-        title = QStringLiteral("平局");
-    }
 
     if (m_resultTitle) {
-        m_resultTitle->setText(title);
+        m_resultTitle->setText(RaceFlow::titleText(m_flow.outcome()));
         m_resultTitle->setStyleSheet(QStringLiteral("background: transparent; color: %1;")
                                          .arg(color.name()));
     }
     if (m_resultDetail) {
-        m_resultDetail->setText(QStringLiteral("你　%1\n对手 %2")
-                                    .arg(m_localMs >= 0 ? formatSeconds(m_localMs)
-                                                        : QStringLiteral("—"),
-                                         m_remoteMs >= 0 ? formatSeconds(m_remoteMs)
-                                                         : QStringLiteral("—")));
+        m_resultDetail->setText(
+            QStringLiteral("你　%1\n对手 %2")
+                .arg(m_flow.localMs() >= 0 ? formatSeconds(m_flow.localMs()) : QStringLiteral("—"),
+                     m_flow.remoteMs() >= 0 ? formatSeconds(m_flow.remoteMs()) : QStringLiteral("—")));
     }
     if (m_resultNote) {
+        const QString note = RaceFlow::noteText(m_flow.outcome(), m_flow.reason());
         m_resultNote->setText(note);
         m_resultNote->setVisible(!note.isEmpty());
     }
     if (m_rematchBtn)
         m_rematchBtn->setVisible(m_role == Role::Host);
-    m_resultShown = true;
+    setStatus(QString(), false);
     showStage(m_resultStage);
+}
+
+void LanPage::resetFlowForNewRoom()
+{
+    m_flow.reset();
+    m_endEmitted = false;
 }
 
 void LanPage::leaveRoom()
 {
+    setStatus(QString(), false);
     stopCountdown();
     if (m_peer)
         m_peer->leave();
     if (m_scan)
         m_scan->stopListening();
     m_role = Role::None;
-    m_localFinished = false;
-    m_remoteFinished = false;
-    m_localMs = -1;
-    m_remoteMs = -1;
-    m_opponentGone = false;
-    m_resultShown = false;
+    resetFlowForNewRoom();
     m_pendingPuzzle = Puzzle();
     updateRoomUi();
 }

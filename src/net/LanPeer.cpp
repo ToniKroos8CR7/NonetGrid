@@ -205,6 +205,13 @@ void LanPeer::reportLocalFinished(qint64 elapsedMs, int hintsUsed)
     setState(State::LocalFinished);
 }
 
+void LanPeer::reportProgress(int percent)
+{
+    if (m_state != State::Racing && m_state != State::Starting)
+        return;
+    sendMessage(makeProgress(percent));
+}
+
 void LanPeer::surrender()
 {
     if (!isConnected())
@@ -311,6 +318,9 @@ void LanPeer::handleLine(const QByteArray &line)
             setState(State::Finished);
         break;
     }
+    case MessageType::Progress:
+        emit opponentProgress(percentOf(message));
+        break;
     case MessageType::Surrender:
         emit opponentSurrendered();
         setState(State::Finished);

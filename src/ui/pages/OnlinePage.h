@@ -5,6 +5,7 @@
 #include "net/OnlineApi.h"
 #include "net/OnlinePeer.h"
 #include "net/ProfileStore.h"
+#include "net/RaceFlow.h"
 
 #include <QVector>
 #include <QWidget>
@@ -40,11 +41,14 @@ public:
     void handleGameBackRequested();
     /// Called when the player confirms surrender in the board.
     void handleLocalSurrender();
+    /// Local fill percentage while racing (relayed to the opponent).
+    void handleLocalProgress(int percent);
 
 signals:
     void backRequested();
     void playRequested(const Puzzle &puzzle, const QString &opponentName, int countdownMs);
     void opponentFinished(qint64 elapsedMs);
+    void opponentProgress(int percent);
     void raceFinished();
 
 private:
@@ -67,8 +71,8 @@ private:
     void updateRoomUi();
     void beginCountdown(int countdownMs);
     void stopCountdown();
-    void finishRace(const QString &note = QString());
-    void showResult();
+    void endIfSettled();
+    void renderResult();
     void leaveRoom();
     void setStatus(const QString &text, bool isError = false);
     void showLeaderboard(const QString &difficulty);
@@ -122,13 +126,8 @@ private:
     Puzzle m_pendingPuzzle;
     Difficulty m_difficulty = Difficulty::Medium;
     int m_countdownValue = 0;
-    bool m_localFinished = false;
-    bool m_remoteFinished = false;
-    qint64 m_localMs = -1;
-    qint64 m_remoteMs = -1;
-    bool m_resultShown = false;
-    QString m_resultNoteText;
-    QString m_resultTitleOverride;
+    RaceFlow m_flow;
+    bool m_endEmitted = false;
 };
 
 }  // namespace nonetgrid

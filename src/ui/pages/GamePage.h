@@ -35,6 +35,9 @@ public:
     /// and reports millisecond precision elapsed time on completion.
     void startVersusPuzzle(const Puzzle &puzzle, const QString &opponentName);
     void setVersusOpponentFinished(qint64 elapsedMs);
+    /// Opponent's fill progress (0..100); shown instead of the local count so a
+    /// player cannot read their own progress as a solving oracle.
+    void setVersusOpponentProgress(int percent);
 
     void applySettings();
     void saveProgress();
@@ -45,6 +48,7 @@ signals:
     void settingsRequested();
     void versusFinished(qint64 elapsedMs, int hintsUsed);
     void versusSurrendered();
+    void versusProgressChanged(int percent);
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
@@ -110,6 +114,8 @@ private:
 
     bool m_versus = false;
     QString m_opponentName;
+    int m_opponentProgress = 0;
+    int m_lastReportedProgress = -1;
     QElapsedTimer m_versusClock;
 };
 

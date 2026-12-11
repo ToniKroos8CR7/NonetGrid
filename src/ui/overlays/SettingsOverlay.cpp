@@ -168,6 +168,8 @@ SettingsOverlay::SettingsOverlay(ProgressStore *progressStore, QWidget *parent)
             m_progressStore->setSoundEnabled(on);
     });
     connect(m_resetProgBtn, &MonumentButton::clicked, this, [this] {
+        if (!m_resetEnabled)
+            return;
         if (m_progressStore) {
             m_progressStore->resetAllProgress();
             m_resetProgBtn->setText(QStringLiteral("已重置"));
@@ -175,9 +177,22 @@ SettingsOverlay::SettingsOverlay(ProgressStore *progressStore, QWidget *parent)
     });
 }
 
+void SettingsOverlay::setResetEnabled(bool enabled)
+{
+    m_resetEnabled = enabled;
+    if (!m_resetProgBtn)
+        return;
+    m_resetProgBtn->setEnabled(enabled);
+    m_resetProgBtn->setText(enabled ? QStringLiteral("重置纪录")
+                                    : QStringLiteral("对局中不可重置"));
+    m_resetProgBtn->setToolTip(enabled ? QString()
+                                       : QStringLiteral("对局进行中，结束后才能重置纪录"));
+}
+
 void SettingsOverlay::syncFromStore()
 {
-    m_resetProgBtn->setText(QStringLiteral("重置纪录"));
+    m_resetProgBtn->setText(m_resetEnabled ? QStringLiteral("重置纪录")
+                                           : QStringLiteral("对局中不可重置"));
     if (!m_progressStore)
         return;
     const AppSettings s = m_progressStore->settings();

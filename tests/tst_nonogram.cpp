@@ -9,6 +9,7 @@
 #include "net/LanPeer.h"
 #include "net/LanProtocol.h"
 #include "net/OnlinePeer.h"
+#include "net/RaceFlow.h"
 
 #include <QDir>
 #include <QFile>
@@ -49,6 +50,7 @@ private slots:
     void testLanPeerHandshakeAndFinish();
     void testOnlineServerAddressParsing();
     void testOnlinePeerSession();
+    void testRaceFlowTransitions();
 };
 
 void NonogramTests::testClueComputation()
@@ -704,6 +706,105 @@ void NonogramTests::testOnlinePeerSession()
     QCOMPARE(resultSpy.at(0).at(2).toLongLong(), 900LL);
 
     socket->disconnectFromHost();
+}
+
+void NonogramTests::testRaceFlowTransitions()
+{
+    using Flow = RaceFlow;
+    const auto phase = [](const Flow &f) { return static_cast<int>(f.phase()); };
+    const auto outcome = [](const Flow &f) { return static_cast<int>(f.outcome()); };
+    const auto reason = [](const Flow &f) { return static_cast<int>(f.reason()); };
+
+    // Room lifecycle: host waits, opponent joining moves to ready.
+    Flow room;
+    room.beginRoom(Flow::Role::Host);
+    QCOMPARE(phase(room), static_cast<int>(Flow::Phase::WaitingOpponent));
+    room.opponentJoined();
+    QCOMPARE(phase(room), static_cast<int>(Flow::Phase::Ready));
+    room.countdownStarted();
+    QCOMPARE(phase(room), static_cast<int>(Flow::Phase::Countdown));
+    room.raceStarted();
+    QCOMPARE(phase(room), static_cast<int>(Flow::Phase::Racing));
+
+    // Opponent stops the clock first: immediate loss, and nothing later may
+    // rewrite that result (the "late result changed the screen" bug).
+    room.remoteFinished(1000);
+    QVERIFY(room.isSettled());
+    QCOMPARE(outcome(room), static_cast<int>(Flow::Outcome::Lose));
+    QCOMPARE(reason(room), static_cast<int>(Flow::EndReason::OpponentFirst));
+    room.localFinished(500);
+    room.settleFromServer(Flow::Outcome::Win, Flow::EndReason::Finished, 500, 1000);
+    QCOMPARE(outcome(room), static_cast<int>(Flow::Outcome::Lose));
+
+    // Both finish: shorter time wins.
+    Flow win;
+    win.beginRoom(Flow::Role::Guest);
+    win.countdownStarted();
+    win.raceStarted();
+    win.localFinished(900);
+    win.remoteFinished(1200);
+    QCOMPARE(outcome(win), static_cast<int>(Flow::Outcome::Win));
+    QCOMPARE(reason(win), static_cast<int>(Flow::EndReason::Finished));
+
+    Flow lose;
+    lose.beginRoom(Flow::Role::Guest);
+    lose.countdownStarted();
+    lose.raceStarted();
+    lose.localFinished(1500);
+    lose.remoteFinished(1200);
+    QCOMPARE(outcome(lose), static_cast<int>(Flow::Outcome::Lose));
+
+    Flow draw;
+    draw.beginRoom(Flow::Role::Guest);
+    draw.countdownStarted();
+    draw.raceStarted();
+    draw.localFinished(1000);
+    draw.remoteFinished(1000);
+    QCOMPARE(outcome(draw), static_cast<int>(Flow::Outcome::Draw));
+
+    // Surrender both ways.
+    Flow gaveUp;
+    gaveUp.beginRoom(Flow::Role::Host);
+    gaveUp.countdownStarted();
+    gaveUp.raceStarted();
+    gaveUp.localSurrender();
+    QCOMPARE(outcome(gaveUp), static_cast<int>(Flow::Outcome::Lose));
+    QCOMPARE(reason(gaveUp), static_cast<int>(Flow::EndReason::Surrendered));
+
+    Flow opponentGaveUp;
+    opponentGaveUp.beginRoom(Flow::Role::Host);
+    opponentGaveUp.countdownStarted();
+    opponentGaveUp.raceStarted();
+    opponentGaveUp.remoteSurrender();
+    QCOMPARE(outcome(opponentGaveUp), static_cast<int>(Flow::Outcome::Win));
+    QCOMPARE(reason(opponentGaveUp), static_cast<int>(Flow::EndReason::OpponentSurrendered));
+
+    // Opponent leaves mid-race = forfeit win; leaving before the race just
+    // empties the room.
+    Flow abandoned;
+    abandoned.beginRoom(Flow::Role::Host);
+    abandoned.countdownStarted();
+    abandoned.raceStarted();
+    abandoned.opponentLeft();
+    QCOMPARE(outcome(abandoned), static_cast<int>(Flow::Outcome::Win));
+    QCOMPARE(reason(abandoned), static_cast<int>(Flow::EndReason::OpponentLeft));
+
+    Flow emptied;
+    emptied.beginRoom(Flow::Role::Host);
+    emptied.opponentJoined();
+    emptied.opponentLeft();
+    QVERIFY(!emptied.isSettled());
+    QCOMPARE(phase(emptied), static_cast<int>(Flow::Phase::WaitingOpponent));
+
+    // A server frame only aligns a race that has not settled locally yet.
+    Flow aligned;
+    aligned.beginRoom(Flow::Role::Guest);
+    aligned.countdownStarted();
+    aligned.raceStarted();
+    aligned.settleFromServer(Flow::Outcome::Lose, Flow::EndReason::LeftByMe, -1, 4000);
+    QVERIFY(aligned.isSettled());
+    QCOMPARE(outcome(aligned), static_cast<int>(Flow::Outcome::Lose));
+    QCOMPARE(aligned.remoteMs(), qint64(4000));
 }
 
 QTEST_MAIN(NonogramTests)

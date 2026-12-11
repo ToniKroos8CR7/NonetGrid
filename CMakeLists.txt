@@ -55,6 +55,8 @@ qt_add_executable(NonetGrid
     src/net/OnlinePeer.h
     src/net/ProfileStore.cpp
     src/net/ProfileStore.h
+    src/net/RaceFlow.cpp
+    src/net/RaceFlow.h
     src/audio/PianoAudioEngine.cpp
     src/audio/PianoAudioEngine.h
     src/theme/MonumentCursor.cpp
@@ -131,6 +133,7 @@ if(BUILD_TESTING)
             src/net/LanProtocol.cpp
             src/net/OnlinePeer.cpp
             src/net/ProfileStore.cpp
+            src/net/RaceFlow.cpp
         )
         target_link_libraries(nonetgrid_tests PRIVATE nonetgrid_core Qt6::Test Qt6::Network)
         if(MSVC)

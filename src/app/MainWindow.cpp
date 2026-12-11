@@ -234,6 +234,18 @@ MainWindow::MainWindow(QWidget *parent)
         else if (m_gameOrigin == GameOrigin::Lan)
             m_lanPage->handleLocalSurrender();
     });
+    connect(m_gamePage, &GamePage::versusProgressChanged, this, [this](int percent) {
+        if (m_gameOrigin == GameOrigin::Online)
+            m_onlinePage->handleLocalProgress(percent);
+        else if (m_gameOrigin == GameOrigin::Lan)
+            m_lanPage->handleLocalProgress(percent);
+    });
+    connect(m_onlinePage, &OnlinePage::opponentProgress, this, [this](int percent) {
+        m_gamePage->setVersusOpponentProgress(percent);
+    });
+    connect(m_lanPage, &LanPage::opponentProgress, this, [this](int percent) {
+        m_gamePage->setVersusOpponentProgress(percent);
+    });
     connect(m_lanPage, &LanPage::raceFinished, this, [this] {
         const Puzzle &puzzle = m_session->puzzle();
         transitionTo(m_lanPage, MonumentTheme::paletteFor(puzzle.difficulty), QPointF(0.0, 1.0));
@@ -371,6 +383,8 @@ void MainWindow::transitionTo(QWidget *page, const ChapterPalette &palette, cons
         return;
 
     m_whisperOverlay->setChapterPalette(palette);
+    if (m_settingsOverlay)
+        m_settingsOverlay->setResetEnabled(page != m_gamePage);
 
     auto *overlay = static_cast<PageTransitionOverlay *>(m_transitionOverlay);
     if (!m_animationsEnabled || !isVisible()) {

@@ -72,6 +72,8 @@ public:
     void reportLocalFinished(qint64 elapsedMs, int hintsUsed);
     /// Tell the opponent this side gives up (they win immediately).
     void surrender();
+    /// Share the local fill percentage for the opponent's progress strip.
+    void reportProgress(int percent);
 
 signals:
     void hosted();                              ///< server up and beaconing
@@ -80,6 +82,7 @@ signals:
     void raceStarting(const Puzzle &puzzle, int countdownMs);
     void opponentFinished(qint64 elapsedMs, int hintsUsed);
     void opponentSurrendered();
+    void opponentProgress(int percent);
     void opponentLeft();
     void failed(const QString &message);
     void stateChanged();

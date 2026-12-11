@@ -38,8 +38,26 @@ void ProgressStrip::setAnimationsEnabled(bool enabled)
     }
 }
 
+void ProgressStrip::setPercent(int percent, const QString &prefix)
+{
+    m_percentMode = true;
+    m_prefix = prefix;
+    m_percent = qBound(0, percent, 100);
+
+    const qreal target = static_cast<qreal>(m_percent) / 100.0;
+    m_target = target;
+    if (!m_animationsEnabled || !isVisible()) {
+        m_anim->stop();
+        m_ratio = target;
+        update();
+        return;
+    }
+    animateTo(target);
+}
+
 void ProgressStrip::setProgress(int correct, int total)
 {
+    m_percentMode = false;
     m_correct = qMax(0, correct);
     m_total = qMax(0, total);
     const qreal target = m_total > 0 ? static_cast<qreal>(std::clamp(m_correct, 0, m_total))
@@ -75,10 +93,12 @@ void ProgressStrip::paintEvent(QPaintEvent *event)
     painter.setRenderHint(QPainter::Antialiasing);
 
     const int percent = m_total > 0 ? qRound(m_target * 100.0) : 0;
-    const QString text = QStringLiteral("%1/%2 · %3%")
-                             .arg(m_correct)
-                             .arg(m_total)
-                             .arg(percent);
+    const QString text = m_percentMode
+                             ? QStringLiteral("%1 %2%").arg(m_prefix).arg(m_percent)
+                             : QStringLiteral("%1/%2 · %3%")
+                                   .arg(m_correct)
+                                   .arg(m_total)
+                                   .arg(percent);
 
     QFont font = MonumentTheme::tabularFont(11, QFont::Normal);
     painter.setFont(font);

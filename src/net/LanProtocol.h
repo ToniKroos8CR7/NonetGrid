@@ -22,6 +22,7 @@ enum class MessageType {
     Welcome,
     Start,
     Finish,
+    Progress,
     Surrender,
     PeerLeft,
     Announce,
@@ -46,6 +47,7 @@ Message makeHello(const QString &playerName);
 Message makeWelcome(const QString &roomId, const QString &hostName, Difficulty difficulty);
 Message makeStart(const Puzzle &puzzle, int countdownMs);
 Message makeFinish(qint64 elapsedMs, int hintsUsed);
+Message makeProgress(int percent);
 Message makeSurrender();
 Message makePeerLeft();
 Message makeAnnounce(const QString &roomId, const QString &hostName, Difficulty difficulty,
@@ -59,6 +61,7 @@ Puzzle puzzleOf(const Message &message);
 int countdownOf(const Message &message);
 qint64 elapsedMsOf(const Message &message);
 int hintsOf(const Message &message);
+int percentOf(const Message &message);
 quint16 tcpPortOf(const Message &message);
 
 }  // namespace lan

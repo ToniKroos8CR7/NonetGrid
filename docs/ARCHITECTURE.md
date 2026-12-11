@@ -14,7 +14,8 @@ NonetGrid/
 ├── src/
 │   ├── app/                    # 应用入口与顶层窗口导航调度（含方向转场与全局指针交互）
 │   ├── audio/                  # 基于 Windows waveOut 的实时复音毛毡钢琴合成器（PianoAudioEngine）
-│   ├── net/                    # 局域网 1v1：房间协议（LanProtocol）、UDP 房间发现（LanDiscovery）与 TCP 对局状态机（LanPeer）
+│   ├── net/                    # 联机：局域网协议/发现（LanProtocol/LanDiscovery）、在线对局（OnlinePeer）、
+│   │                           # 统一对局状态机（RaceFlow，在线与局域网共用）与战绩榜客户端（OnlineApi/ProfileStore）
 │   ├── core/
 │   │   ├── model/              # 领域模型（Puzzle）、12 道唯一解关卡库（PuzzleLibrary）与 .ngmap 编解码（MapDocument）
 │   │   ├── solver/             # 约束传播 + 回溯求解与唯一解验证器（NonogramSolver）

@@ -19,6 +19,9 @@ public:
     void setChapterPalette(const ChapterPalette &palette);
     void setAnimationsEnabled(bool enabled);
     void setProgress(int correct, int total);
+    /// Race mode: show a bare percentage for someone else's board (the
+    /// opponent's), never the local player's own fill count.
+    void setPercent(int percent, const QString &prefix);
 
     QSize sizeHint() const override;
 
@@ -34,6 +37,9 @@ private:
     qreal m_target = 0.0;
     int m_correct = 0;
     int m_total = 0;
+    int m_percent = 0;
+    bool m_percentMode = false;
+    QString m_prefix;
     bool m_animationsEnabled = true;
 };
 

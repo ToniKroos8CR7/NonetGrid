@@ -39,6 +39,39 @@ QString difficultyLabel(const QString &key)
     return key;
 }
 
+RaceFlow::Outcome outcomeFromKey(const QString &key, const QString &winner, const QString &you)
+{
+    if (key == QLatin1String("win"))
+        return RaceFlow::Outcome::Win;
+    if (key == QLatin1String("lose"))
+        return RaceFlow::Outcome::Lose;
+    if (key == QLatin1String("draw"))
+        return RaceFlow::Outcome::Draw;
+    if (key == QLatin1String("abandoned"))
+        return RaceFlow::Outcome::Abandoned;
+    // Fallback for older servers that only report the winner seat.
+    if (winner == QLatin1String("draw"))
+        return RaceFlow::Outcome::Draw;
+    if (winner.isEmpty() || winner == QLatin1String("abandoned"))
+        return RaceFlow::Outcome::Abandoned;
+    return winner == you ? RaceFlow::Outcome::Win : RaceFlow::Outcome::Lose;
+}
+
+RaceFlow::EndReason endReasonFromKey(const QString &key, RaceFlow::Outcome outcome)
+{
+    if (key == QLatin1String("surrender"))
+        return outcome == RaceFlow::Outcome::Win ? RaceFlow::EndReason::OpponentSurrendered
+                                                 : RaceFlow::EndReason::Surrendered;
+    if (key == QLatin1String("left"))
+        return outcome == RaceFlow::Outcome::Win ? RaceFlow::EndReason::OpponentLeft
+                                                 : RaceFlow::EndReason::LeftByMe;
+    if (key == QLatin1String("expired"))
+        return RaceFlow::EndReason::Expired;
+    if (key == QLatin1String("finish"))
+        return RaceFlow::EndReason::Finished;
+    return RaceFlow::EndReason::Finished;
+}
+
 QString formatSeconds(qint64 millis)
 {
     if (millis < 0)
@@ -113,6 +146,7 @@ OnlinePage::OnlinePage(QWidget *parent)
             m_countdownTimer->stop();
             if (m_countdownLabel)
                 m_countdownLabel->setText(QStringLiteral("开始"));
+            m_flow.raceStarted();
             emit playRequested(m_pendingPuzzle, m_peer->opponentName(), 0);
             return;
         }
@@ -139,11 +173,15 @@ OnlinePage::OnlinePage(QWidget *parent)
     connect(m_peer, &OnlinePeer::roomsListed, this,
             [this](const QVector<OnlineRoomInfo> &rooms) { rebuildRoomList(rooms); });
     connect(m_peer, &OnlinePeer::roomCreated, this, [this](const QString &code) {
+        m_flow.beginRoom(RaceFlow::Role::Host);
+        m_endEmitted = false;
         updateRoomUi();
         showStage(m_roomStage);
         setStatus(QStringLiteral("房间已创建：%1，等对手加入后双方准备").arg(code), false);
     });
     connect(m_peer, &OnlinePeer::roomJoined, this, [this](const QString &hostName) {
+        m_flow.beginRoom(RaceFlow::Role::Guest);
+        m_endEmitted = false;
         if (m_codeEdit)
             m_codeEdit->clear();
         updateRoomUi();
@@ -151,6 +189,7 @@ OnlinePage::OnlinePage(QWidget *parent)
         setStatus(QStringLiteral("已加入 %1 的房间").arg(hostName), false);
     });
     connect(m_peer, &OnlinePeer::opponentJoined, this, [this](const QString &name) {
+        m_flow.opponentJoined();
         updateRoomUi();
         setStatus(QStringLiteral("%1 加入了房间").arg(name), false);
     });
@@ -162,54 +201,48 @@ OnlinePage::OnlinePage(QWidget *parent)
                   false);
     });
     connect(m_peer, &OnlinePeer::raceStarting, this, [this](const Puzzle &puzzle, int countdownMs) {
+        m_flow.countdownStarted();
         m_pendingPuzzle = puzzle;
         m_difficulty = puzzle.difficulty;
         beginCountdown(countdownMs);
     });
     connect(m_peer, &OnlinePeer::opponentFinished, this, [this](qint64 elapsedMs) {
-        m_remoteFinished = true;
-        m_remoteMs = elapsedMs;
+        m_flow.remoteFinished(elapsedMs);
         emit opponentFinished(elapsedMs);
-        if (m_localFinished)
-            finishRace();
-        else
-            setStatus(QStringLiteral("对手已完成，还剩你"), false);
+        // Losing on the opponent's clock means the server still needs a settle,
+        // so close the room; either way the flow now owns the result.
+        if (m_flow.isSettled() && m_flow.reason() == RaceFlow::EndReason::OpponentFirst
+            && m_peer) {
+            m_peer->leaveRoom();
+        }
+        endIfSettled();
+    });
+
+    connect(m_peer, &OnlinePeer::opponentProgress, this, [this](int percent) {
+        emit opponentProgress(percent);
     });
     connect(m_peer, &OnlinePeer::raceResult, this,
-            [this](const QString &winner, qint64 hostMs, qint64 guestMs, const QString &you) {
-                if (!m_localFinished) {
-                    m_localFinished = true;
-                    m_localMs = (you == QLatin1String("host")) ? hostMs : guestMs;
-                }
-                if (!m_remoteFinished) {
-                    m_remoteFinished = true;
-                    m_remoteMs = (you == QLatin1String("host")) ? guestMs : hostMs;
-                }
-                if (winner == QLatin1String("draw")) {
-                    m_resultTitleOverride = QStringLiteral("平局");
-                } else if (!winner.isEmpty() && winner != QLatin1String("abandoned")) {
-                    m_resultTitleOverride = (winner == you) ? QStringLiteral("胜利")
-                                                            : QStringLiteral("惜败");
-                }
-                QString note;
-                if (m_localMs < 0)
-                    note = QStringLiteral("你未完成本局，判负");
-                else if (m_remoteMs < 0)
-                    note = QStringLiteral("对手未完成本局");
-                finishRace(note);
+            [this](const QString &winner, qint64 hostMs, qint64 guestMs, const QString &you,
+                   const QString &reason, const QString &outcomeKey) {
+                // The server frame is only an alignment step: if this side has
+                // already settled (opponent finished / we surrendered), the
+                // flow ignores it and the screen never changes underneath us.
+                const bool isHost = (you == QLatin1String("host"));
+                const RaceFlow::Outcome outcome = outcomeFromKey(outcomeKey, winner, you);
+
+                m_flow.settleFromServer(outcome, endReasonFromKey(reason, outcome),
+                                        isHost ? hostMs : guestMs,
+                                        isHost ? guestMs : hostMs);
+                endIfSettled();
             });
     connect(m_peer, &OnlinePeer::opponentSurrendered, this, [this] {
-        if (m_resultShown)
-            return;
-        m_remoteFinished = true;
-        m_remoteMs = -1;
-        m_resultNoteText = QStringLiteral("对手投降");
-        m_resultTitleOverride = QStringLiteral("胜利");
-        finishRace(QStringLiteral("对手投降"));
+        m_flow.remoteSurrender();
+        endIfSettled();
     });
     connect(m_peer, &OnlinePeer::opponentLeft, this, [this] {
-        if (m_localFinished || m_peer->state() == OnlinePeer::State::Racing) {
-            finishRace(QStringLiteral("对手已离开"));
+        m_flow.opponentLeft();
+        if (m_flow.isSettled()) {
+            endIfSettled();
             return;
         }
         setStatus(QStringLiteral("对手已离开房间"), true);
@@ -683,7 +716,9 @@ void OnlinePage::rebuildRoomList(const QVector<OnlineRoomInfo> &rooms)
         card->setInteractive(true);
 
         auto *row = new QHBoxLayout(card);
-        row->setContentsMargins(14, 6, 12, 6);
+        // The card paints its panel inset by (8, 6, 8, 10); matching margins keep
+        // the label and the join button optically centred inside the panel.
+        row->setContentsMargins(16, 4, 16, 8);
         row->setSpacing(8);
         row->addWidget(makeLabel(QStringLiteral("%1 · %2 · %3")
                                      .arg(room.room, room.host, difficultyLabel(room.difficulty)),
@@ -694,7 +729,7 @@ void OnlinePage::rebuildRoomList(const QVector<OnlineRoomInfo> &rooms)
         auto *joinBtn = makeButton(QStringLiteral("加入"), MonumentButton::Variant::StoneVellum,
                                    64, 30);
         joinBtn->setFontSize(12);
-        row->addWidget(joinBtn);
+        row->addWidget(joinBtn, 0, Qt::AlignVCenter);
 
         const QString code = room.room;
         connect(joinBtn, &MonumentButton::clicked, this, [this, code] { joinCode(code); });
@@ -742,6 +777,7 @@ void OnlinePage::updateRoomUi()
 
 void OnlinePage::beginCountdown(int countdownMs)
 {
+    m_endEmitted = false;
     m_countdownValue = qMax(1, (countdownMs + 999) / 1000);
     if (m_countdownLabel)
         m_countdownLabel->setText(QString::number(m_countdownValue));
@@ -757,104 +793,83 @@ void OnlinePage::stopCountdown()
 
 void OnlinePage::handleLocalFinished(qint64 elapsedMs, int hintsUsed)
 {
-    m_localFinished = true;
-    m_localMs = elapsedMs;
+    if (m_flow.isSettled())
+        return;
     m_peer->reportFinished(elapsedMs, hintsUsed);
-    if (m_remoteFinished)
-        finishRace();
+    m_flow.localFinished(elapsedMs);
+    if (m_flow.isSettled())
+        endIfSettled();
     else
         setStatus(QStringLiteral("已完成，等待对手…"), false);
 }
 
+void OnlinePage::handleLocalProgress(int percent)
+{
+    if (m_peer && m_peer->state() == OnlinePeer::State::Racing)
+        m_peer->reportProgress(percent);
+}
+
 void OnlinePage::handleGameBackRequested()
 {
-    m_localFinished = false;
-    m_remoteFinished = false;
-    m_localMs = -1;
-    m_remoteMs = -1;
-    m_resultShown = false;
+    m_flow.reset();
+    m_endEmitted = false;
     leaveRoom();
 }
 
 void OnlinePage::handleLocalSurrender()
 {
-    if (m_resultShown)
+    if (m_flow.isSettled())
         return;
-
     m_peer->surrender();
     m_peer->leaveRoom();
+    m_flow.localSurrender();
+    endIfSettled();
+}
 
-    m_resultShown = true;
-    m_localFinished = false;
-    m_remoteFinished = false;
-    m_localMs = -1;
-    m_remoteMs = -1;
-    m_resultTitleOverride = QStringLiteral("已投降");
-    m_resultNoteText = QStringLiteral("本局判负，已退出房间");
-    showResult();
+void OnlinePage::endIfSettled()
+{
+    if (!m_flow.isSettled())
+        return;
+    renderResult();
+    if (m_endEmitted)
+        return;
+    m_endEmitted = true;
     emit raceFinished();
 }
 
-void OnlinePage::finishRace(const QString &note)
+void OnlinePage::renderResult()
 {
-    if (m_resultShown)
+    if (!m_resultTitle || !m_resultDetail || !m_resultNote)
         return;
-    m_resultShown = true;
-    m_resultNoteText = note;
-    showResult();
-    emit raceFinished();
-}
 
-void OnlinePage::showResult()
-{
-    if (!m_resultTitle || !m_resultDetail)
-        return;
+    // The flow is the only source of truth for the outcome; the page just
+    // renders its codes. No race chatter may survive on the status line.
+    setStatus(QString(), false);
 
     const ChapterPalette pal = MonumentTheme::coverPalette();
-    QString title = QStringLiteral("平局");
-    if (m_localMs >= 0 && m_remoteMs >= 0) {
-        if (m_localMs < m_remoteMs)
-            title = QStringLiteral("胜利");
-        else if (m_localMs > m_remoteMs)
-            title = QStringLiteral("惜败");
-        else
-            title = QStringLiteral("平局");
-    } else if (m_localMs >= 0) {
-        title = QStringLiteral("对手已离开");
-    } else {
-        title = QStringLiteral("对局结束");
-    }
+    m_resultTitle->setText(RaceFlow::titleText(m_flow.outcome()));
 
-    if (!m_resultTitleOverride.isEmpty())
-        title = m_resultTitleOverride;
-    m_resultTitle->setText(title);
-    QString detail = QStringLiteral("你 %1  ·  %2 %3")
-                         .arg(formatSeconds(m_localMs), m_peer->opponentName(),
-                              formatSeconds(m_remoteMs));
-    m_resultDetail->setText(detail);
+    const QString mine = m_flow.localMs() >= 0 ? formatSeconds(m_flow.localMs())
+                                               : QStringLiteral("--");
+    const QString theirs = m_flow.remoteMs() >= 0 ? formatSeconds(m_flow.remoteMs())
+                                                 : QStringLiteral("--");
+    m_resultDetail->setText(QStringLiteral("你 %1  ·  %2 %3")
+                                .arg(mine, m_peer->opponentName(), theirs));
     m_resultDetail->setStyleSheet(
         QStringLiteral("background: transparent; color: %1;").arg(pal.inkPrimary.name()));
 
-    QString note = m_resultNoteText;
-    if (note.isEmpty())
-        note = QStringLiteral("本局耗时按服务器口径统计，已写入战绩");
-    m_resultNote->setText(note);
-
+    m_resultNote->setText(RaceFlow::noteText(m_flow.outcome(), m_flow.reason()));
     showStage(m_resultStage);
 }
 
 void OnlinePage::leaveRoom()
 {
+    setStatus(QString(), false);
     stopCountdown();
     if (m_peer)
         m_peer->leaveRoom();
-    m_localFinished = false;
-    m_remoteFinished = false;
-    m_localMs = -1;
-    m_remoteMs = -1;
-    m_resultShown = false;
-    m_resultTitleOverride.clear();
-    m_resultNoteText.clear();
+    m_flow.reset();
+    m_endEmitted = false;
     m_pendingPuzzle = Puzzle();
     if (m_codeEdit)
         m_codeEdit->clear();
@@ -912,11 +927,8 @@ void OnlinePage::renderLeaderboard(const QString &difficulty,
 void OnlinePage::resetToLobby()
 {
     stopCountdown();
-    m_localFinished = false;
-    m_remoteFinished = false;
-    m_localMs = -1;
-    m_remoteMs = -1;
-    m_resultShown = false;
+    m_flow.reset();
+    m_endEmitted = false;
     m_pendingPuzzle = Puzzle();
     if (m_peer)
         m_peer->leaveRoom();

@@ -15,6 +15,8 @@ class SettingsOverlay : public OverlayBase
 public:
     explicit SettingsOverlay(ProgressStore *progressStore, QWidget *parent = nullptr);
     void syncFromStore();
+    /// Destructive "reset records" is disabled while a game/race is on screen.
+    void setResetEnabled(bool enabled);
 
 private:
     ProgressStore *m_progressStore = nullptr;
@@ -23,6 +25,7 @@ private:
     PillSwitch *m_backdropAnimSwitch = nullptr;
     PillSwitch *m_soundSwitch = nullptr;
     MonumentButton *m_resetProgBtn = nullptr;
+    bool m_resetEnabled = true;
 };
 
 }  // namespace nonetgrid
