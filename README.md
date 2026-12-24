@@ -1,4 +1,4 @@
-# NonetGrid · 数织
+# NonetGrid（数织）
 
 NonetGrid 是一款 Windows 桌面上的数织（Nonogram）游戏，用 Qt 6 和 C++17 编写。按照行与列的数字提示涂黑格子，全部提示都满足时，一幅图案就完整呈现。
 
