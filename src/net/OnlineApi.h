@@ -15,14 +15,14 @@ class OnlineApi : public QObject
     Q_OBJECT
 
 public:
+    /// One leaderboard entry: the only thing this board ranks is the player's
+    /// historical fastest run for the selected difficulty.
     struct Row
     {
         int rank = 0;
         qint64 playerId = 0;
         QString name;
         qint64 bestMs = 0;
-        int games = 0;
-        int wins = 0;
     };
 
     explicit OnlineApi(QObject *parent = nullptr);

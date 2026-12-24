@@ -64,8 +64,6 @@ void OnlineApi::fetchLeaderboard(const QString &difficulty)
             row.playerId = static_cast<qint64>(object.value(QStringLiteral("playerId")).toDouble());
             row.name = object.value(QStringLiteral("name")).toString();
             row.bestMs = static_cast<qint64>(object.value(QStringLiteral("bestMs")).toDouble());
-            row.games = object.value(QStringLiteral("games")).toInt();
-            row.wins = object.value(QStringLiteral("wins")).toInt();
             result.append(row);
         }
         emit leaderboardReady(difficulty, result);

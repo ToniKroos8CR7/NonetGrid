@@ -914,12 +914,12 @@ void OnlinePage::renderLeaderboard(const QString &difficulty,
 
     QStringList lines;
     for (const OnlineApi::Row &row : rows) {
-        lines << QStringLiteral("%1. <b>%2</b> — %3　<span style='color:#7E7D94'>%4 局 · %5 胜</span>")
+        // Only the historical best run is meaningful here; games/wins are not
+        // part of this board and are deliberately not shown.
+        lines << QStringLiteral("%1. <b>%2</b> — %3")
                      .arg(row.rank)
                      .arg(row.name.toHtmlEscaped())
-                     .arg(formatSeconds(row.bestMs))
-                     .arg(row.games)
-                     .arg(row.wins);
+                     .arg(formatSeconds(row.bestMs));
     }
     m_boardRows->setText(lines.join(QStringLiteral("<br/>")));
 }
