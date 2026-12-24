@@ -6,3 +6,5 @@ dist/
 *.autosave
 *.lnk
 .vs/
+%SystemDrive%/
+.dsh-m2-backup/
